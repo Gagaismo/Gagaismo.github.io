@@ -2,9 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-
-// Idea 7: a shorter page a small-business owner reads in one go. Numbers out of the method, services and
-// technologies in one section, the composer kept with the contact.
+import { caseHref } from "../../src/i18n/cases";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const page = (lang: string) => readFileSync(join(dist, lang, "index.html"), "utf8");
@@ -42,43 +40,56 @@ describe.each(langs)("shorter page /%s/", (lang) => {
     expect(text).not.toMatch(/\b23 (más|more)\b/);
   });
 
-  // T22: the sideways scroller became a stack of cards, one labelled list read top to bottom.
-  it("puts the five method steps in one labelled list", () => {
-    const method = element(page(lang), /<section\b[^>]*\bid="method"/);
-    const list = element(method, /<ol\b[^>]*\bdata-cards(?=[\s>])/);
-    expect(list).toMatch(/^<ol\b[^>]*\baria-label="[^"]{4,}"/);
-    expect(list.match(/<li\b[^>]*\bclass="[^"]*\bstage\b/g)).toHaveLength(5);
-  });
-
-  // L40: the offer sells what can be built and how it helps the owner, with no tool lists.
-  it("tells the offer as 4 to 6 benefits, each a title and one sentence", () => {
-    const html = page(lang);
-    expect(html).not.toMatch(/<section\b[^>]*\bid="(services|tech)"/);
-    const offer = element(html, /<section\b[^>]*\bid="offer"/);
-    expect(offer).not.toBe("");
-    expect(offer).toMatch(/\baria-labelledby="offer-title"/);
-    const items = [...offer.matchAll(/<li\b[^>]*\bdata-benefit(?=[\s>])[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1]!);
-    expect(items.length).toBeGreaterThanOrEqual(4);
-    expect(items.length).toBeLessThanOrEqual(6);
-    for (const item of items) {
-      expect(item.match(/<h3\b[^>]*>[^<]{6,}<\/h3>/g)).toHaveLength(1);
-      const sentence = item.match(/<p\b[^>]*\bdata-benefit-text(?=[\s>])[^>]*>([^<]*)<\/p>/)?.[1]?.trim() ?? "";
-      expect(sentence.length).toBeGreaterThan(30);
-      expect(sentence).toMatch(/^[^.!?]+[.!?]$/);
+  const es = lang === "es";
+  it("presents five numbered method questions, with only the first expanded", () => {
+    const track = element(element(page(lang), /<div class="panel process" id="method"/), /<div class="track"/);
+    const steps = [...track.matchAll(/<details name="method"( open)?><summary><span class="number">(\d+)<\/span>([^<]+)<span class="toggle"><\/span><\/summary><p><b>([^<]+)<\/b> ([^<]+)<\/p><\/details>/g)];
+    expect(steps.map(m => m[3])).toEqual(es
+      ? ["Diagnóstico", "Arquitectura del sistema", "Diseño de la experiencia", "Integraciones", "Pruebas y cambios"]
+      : ["Assessment", "System architecture", "Experience design", "Integrations", "Testing and changes"]);
+    for (const [i, step] of steps.entries()) {
+      expect(Boolean(step[1])).toBe(i === 0);
+      expect(step[2]).toBe(`0${i + 1}`);
+      expect(step[4]).toMatch(/.{12,}\?$/);
+      expect(step[5].length).toBeGreaterThan(65);
     }
-    expect(offer).not.toMatch(/\bdata-(stack|tech-group)\b/);
   });
 
-  it("keeps the problem composer in the contact, with the real email", () => {
-    const contact = element(page(lang), /<section\b[^>]*\bid="contact"/);
-    expect(contact.replace(/&#39;/g, "'")).toContain(lang === "es" ? "¿Qué se te complica hoy?" : "What's giving you trouble today?");
-    expect(contact.match(/<input\b[^>]*\bname="topic"/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    expect(contact).toMatch(/<a\b[^>]*\bid="send"[^>]*\bhref="mailto:contacto@lautaroguebel.tech\?subject=/);
+  it("states the offer in one sentence and translates it into five business goals", () => {
+    const html = page(lang);
+    expect(html).not.toMatch(/<section\b[^>]*\bid="(services|tech)"|\bdata-(stack|tech-group)\b/);
+    const offer = element(html, /<p id="offer"/);
+    expect(offer).toMatch(/^<p id="offer">[^.!?]{100,}\.<\/p>$/);
+    expect(offer).toContain(es ? "conectar sus herramientas, resolver problemas complejos" : "connect their tools, solve complex problems");
+    const goals = element(html, es ? /<select aria-label="Objetivo"/ : /<select aria-label="Goal"/);
+    expect([...goals.matchAll(/<option>([^<]+)<\/option>/g)].map(m => m[1])).toEqual(es
+      ? ["conectar herramientas", "revisar la arquitectura", "rediseñar pantallas", "resolver fallas", "evaluar un cambio"]
+      : ["connect our tools", "review the architecture", "redesign the interface", "fix recurring problems", "assess a change"]);
   });
 
-  it("keeps the real workflow graph behind a disclosure with a visible summary", () => {
-    const details = element(page(lang), /<details\b[^>]*\bclass="[^"]*\bwf\b/);
+  it("keeps the three-part problem composer local, with the real email as fallback", () => {
+    const html = page(lang);
+    const contact = element(html, /<div class="chapter" id="contact"/);
+    expect(contact).toContain(es ? "¿Qué tendría que pasar y qué pasa hoy?" : "What should happen, and what happens today?");
+    const inputs = [...contact.matchAll(/<select aria-label="([^"]+)">([^]*?)<\/select>/g)];
+    expect(inputs.map(m => m[1])).toEqual(es ? ["Dónde trabajás", "Qué usan hoy", "Objetivo"] : ["Workplace", "Current tools", "Goal"]);
+    expect(inputs.map(m => m[2].match(/<option>/g)?.length)).toEqual([5, 4, 5]);
+    expect(contact).not.toMatch(/<form|https?:/);
+    expect(contact).toContain('id="draft" href="mailto:contacto@lautaroguebel.tech"');
+    const js = [...html.matchAll(/<script\b([^>]*)>([^]*?)<\/script>/g)].map(([, attrs, inline]) => {
+      const src = attrs.match(/src="(\/_astro\/[\w.-]+\.js)"/)?.[1];
+      return src ? readFileSync(join(dist, src), "utf8") : inline;
+    }).join("\n");
+    expect(js).toMatch(/mailto:contacto@lautaroguebel\.tech\?subject=[^;]*encodeURIComponent\(\w+\)[^;]*&body=[^;]*encodeURIComponent\(/);
+    expect(js).toContain(es ? "Consulta: " : "Project inquiry: ");
+    expect(js).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon/);
+  });
+
+  it("keeps both real workflow diagrams behind a visible summary in the linked case", () => {
+    const path = caseHref("automation", lang);
+    expect(page(lang)).toContain(`href="${path}"`);
+    const details = element(page(path), /<details\b[^>]*\bclass="wf"/);
     expect(details).toMatch(/<summary\b[^>]*>[^<]{6,}/);
-    expect(details).toMatch(/<svg\b[^>]*\bdata-workflow(?=[\s>])/);
+    expect(details.match(/<svg\b[^>]*\bdata-workflow(?=[\s>])/g)).toHaveLength(2);
   });
 });

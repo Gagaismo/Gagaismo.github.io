@@ -2,41 +2,32 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-
-// T18, S11 (L93): the taste re-run flagged "Ver el caso completo" as an eyebrow, because at 768px and
-// below the link was the last line of the intro, right above the "Antes" heading. The link stays on
-// the home, but no heading of the before/after pair may come right after it.
+import { caseHref } from "../../src/i18n/cases";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
-const pairs = [
-  { lang: "es", label: "Ver el caso completo", headings: ["Antes", "Después"] },
-  { lang: "en", label: "See the full case", headings: ["Before", "After"] },
-] as const;
 
-/** The last visible text before `index` in the markup (tags, styles and scripts dropped). */
-const textBefore = (html: string, index: number) => {
-  const visible = html
-    .slice(0, index)
-    .replace(/<(style|script)\b[\s\S]*?<\/\1>/g, " ")
-    .replace(/<[^>]+>/g, "\n")
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return visible[visible.length - 1] ?? "";
-};
+describe.each(["es", "en"] as const)("home /%s/ comparisons", (lang) => {
+  const es = lang === "es";
+  const label = es ? "Ver el caso completo" : "See the full case";
+  const files = [...read(lang).matchAll(/<div class="file (\w+)">[\s\S]*?<details>([\s\S]*?)<\/details>/g)];
 
-describe.each(pairs)("home /$lang/ before/after headings", ({ lang, label, headings }) => {
-  it.each(headings)("does not put the case link right above %s", (title) => {
-    const html = read(lang);
-    const at = html.search(new RegExp(`<h3\\b[^>]*>\\s*${title}\\s*</h3>`));
-    expect(at, `${title} heading`).toBeGreaterThan(-1);
-    expect(textBefore(html, at)).not.toBe(label);
+  it.each(["academy", "club"])("finishes the %s comparison before the case link", (name) => {
+    const details = files.find(file => file[1] === name)?.[2] ?? "";
+    const paragraphs = [...details.matchAll(/<p><b>([^<]+)<\/b> ([^<]+)<\/p>/g)];
+    expect(paragraphs.map(m => m[1])).toEqual(es ? ["El problema.", "Mi decisión."] : ["The problem.", "My decision."]);
+    for (const paragraph of paragraphs) expect(paragraph[2].length).toBeGreaterThan(60);
+    expect(details.match(/<a /g)).toHaveLength(1);
+    expect(details.indexOf("<a ")).toBeGreaterThan(details.lastIndexOf("</p>"));
+    expect(details.endsWith(`>${label}</a></div>`)).toBe(true);
   });
 
-  it("still links to the automation case from the comparison", () => {
-    const html = read(lang);
-    const section = html.slice(html.indexOf('id="automation"'), html.indexOf('aria-labelledby="flow-title"'));
-    expect(section).toMatch(new RegExp(`<a\\b[^>]*href="/${lang}/[^"]+/"[^>]*>\\s*${label}`));
+  it("links each comparison to the complete case in the same language", () => {
+    expect(files.map(m => m[1])).toEqual(["academy", "club"]);
+    for (const [i, key] of (["automation", "club-padel"] as const).entries()) {
+      const path = caseHref(key, lang);
+      expect(files[i]![2]).toContain(`<a href="${path}">${label}</a>`);
+      expect(read(path)).toContain(`lang="${lang}"`);
+    }
   });
 });

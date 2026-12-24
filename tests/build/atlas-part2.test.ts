@@ -1,31 +1,19 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-
-// L75, T13: the calm atlas of the hero and footer carried through the rest of the page. The padel club is
-// the second estate (straw wash, no turf, its system drawn as a plan), the offer a ledger of the old way
-// struck through, the contact on paper with no picture slot (no blueprint, no name above the heading), the
-// cable in ink and sage, and no court colours left. The engineering stays legible.
+import { caseHref } from "../../src/i18n/cases";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const page = (lang: string) => readFileSync(join(dist, lang, "index.html"), "utf8");
 const langs = ["es", "en"] as const;
 
-const sectionOf = (html: string, id: string) => {
-  const start = html.search(new RegExp(`<section\\b[^>]*\\baria-labelledby="${id}"`));
-  return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
-};
 const text = (html: string) => html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-const shippedCss = (lang: string) => {
-  const assets = join(dist, "_astro");
-  const files = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(join(assets, file), "utf8"));
-  const inline = [...page(lang).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!);
-  return [...files, ...inline].join("\n");
-};
+const shippedCss = (html: string) => [
+  ...[...html.matchAll(/<link\b[^>]*href="(\/_astro\/[\w.-]+\.css)"/g)].map((m) => readFileSync(join(dist, m[1]!), "utf8")),
+  ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]),
+].join("\n");
 const unscoped = (s: string) => s.replace(/\[data-astro-cid-[\w-]+\]/g, "").trim();
 // Innermost rules with their at-rules; selectors without Astro's scope attribute.
 const leafRules = (css: string) => {
@@ -58,157 +46,139 @@ const plain = (css: string, selector: string) =>
 
 const courtColours = /#(ffe927|1e4bd7|1a40b8|163aa6|5577e0|e4eafb|9db4ff)\b/i;
 
-describe.each(langs)("atlas part 2 /%s/", (lang) => {
-  // Craft floor: no eyebrow or kicker above a heading, in any section after the method.
-  it.each(["padel-title", "offer-title", "contact-title"])("opens %s with its heading, nothing above it", (id) => {
-    const section = sectionOf(page(lang), id);
-    expect(section).not.toBe("");
-    const before = section.slice(0, section.indexOf("<h2"));
-    expect(text(before).trim()).toBe("");
-    expect(section).not.toMatch(/\bdata-case-marker=/);
-    expect(section).not.toMatch(/\bclass="[^"]*\b(case-mark|label)\b/);
+describe.each(langs)("Valle chapters /%s/", (lang) => {
+  const html = page(lang);
+  const css = shippedCss(html);
+  const es = lang === "es";
+  const club = html.match(/id="club"[^]*?(?=<div class="panel process")/)?.[0] ?? "";
+  const contact = html.match(/id="contact"[^]*?<\/main>/)?.[0] ?? "";
+
+  it.each([
+    ["cases", es ? "Casos reales" : "Case studies", es ? "Dos decisiones de diseño" : "Two design decisions"],
+    ["method", es ? "Cómo trabajo" : "How I work", es ? "Las preguntas que guían el proyecto" : "The questions behind each project"],
+    ["contact", es ? "Contacto" : "Contact", es ? "¿Qué querés cambiar sin romper el resto?" : "What would you change without breaking the rest?"],
+  ])("opens %s with a decorative star, localized label and heading", (id, label, heading) => {
+    const opening = html.match(new RegExp(`id="${id}">([^]*?)</h2>`))?.[1] ?? "";
+    expect(opening).toMatch(/class="label"[^>]*><svg class="star" aria-hidden="true"/);
+    expect(text(opening).trim()).toBe(`${label} ${heading}`);
+    expect(opening).toContain("</div><h2>");
+    expect(opening).not.toMatch(/data-case-marker/);
   });
 
-  it("lays the padel case on the straw wash, without turf, court colours or a marker label", () => {
-    const html = page(lang);
-    const tag = html.match(/<section\b[^>]*\bid="padel"[^>]*>/)?.[0] ?? "";
-    expect(tag).toMatch(/\bdata-case="padel"/);
-    expect(tag).not.toMatch(/\bturf\b/);
-    expect(sectionOf(html, "padel-title")).not.toMatch(courtColours);
-    expect(text(html)).not.toContain(lang === "es" ? "Caso 2 · Club de pádel" : "Case 2 · Padel club");
-    // The second case says so in its first sentence instead of a label.
-    const lead = sectionOf(html, "padel-title").match(/<p\b[^>]*\bclass="lead[^"]*"[^>]*>([^<]*)<\//)?.[1] ?? "";
-    expect(lead).toMatch(lang === "es" ? /^Segundo caso/ : /second case/i);
-    // The minifier drops the quotes in the attribute selector.
-    const css = shippedCss(lang);
-    expect(`${plain(css, '[data-case="padel"]')};${plain(css, "[data-case=padel]")}`).toMatch(/background(-color)?:\s*var\(--straw\)/);
+  it("uses the straw and ochre folder for the second decision, not court colours", () => {
+    expect(text(club)).toContain(es ? "02 / Arquitectura · Club de pádel" : "02 / Architecture · Padel club");
+    expect(text(club)).toContain(es ? "Reservar canchas ya estaba resuelto" : "Court bookings already worked");
+    expect(club).not.toMatch(courtColours);
+    expect(plain(css, ".club")).toContain("--tint:var(--mica-straw)");
+    expect(plain(css, ".club")).toContain("--photo:url(/valle/club.webp)");
+    expect(plain(css, "#club .label")).toContain("color:var(--ochre)");
   });
 
-  // The club's engineering as legible content: the plan of the system, one plot per part.
-  it("draws the club's system as a plan with roles, stock, cleaning per shift, grill and Kids fees", () => {
-    const section = sectionOf(page(lang), "padel-title");
-    const plan = section.slice(section.indexOf("data-plan"), section.indexOf("</figure>", section.indexOf("data-plan")));
-    const plots = [...plan.matchAll(/<li\b[^>]*\bdata-plot(?=[\s>])[^>]*>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]!));
-    expect(plots).toHaveLength(5);
-    const words =
-      lang === "es"
-        ? [/roles/i, /stock|agot/i, /turno/i, /parrilla/i, /kids/i]
-        : [/roles/i, /stock|run out/i, /shift/i, /grill/i, /kids/i];
-    for (const word of words) expect(plots.some((p) => word.test(p)), String(word)).toBe(true);
-    expect(plan).toMatch(/\bdata-compass(?=[\s>])/);
-    expect(text(section)).toContain("17/09/2026");
-    // The court photo sits on a plate.
-    expect(section).toMatch(/<div\b[^>]*\bclass="[^"]*\bplate\b[^"]*"[^>]*>\s*<figure\b[^>]*\bdata-slot="club-court"/);
+  it("ties the photo flip to concrete booking limits, school fees and shift alerts", () => {
+    expect(club).toContain('aria-controls="plan systems" aria-expanded="false"');
+    expect(club).toContain('aria-pressed="false" aria-controls="systems"');
+    const systems = club.match(/<dl id="systems" hidden>([^]*?)<\/dl>/)?.[1] ?? "";
+    const entries = [...systems.matchAll(/<dt>([^<]+)<\/dt><dd>([^<]+)<\/dd>/g)];
+    expect(entries.map(m => m[1])).toEqual(es ? ["Recepción", "Escuela", "Operación"] : ["Front desk", "School", "Operations"]);
+    expect(entries[0]![2]).toMatch(es ? /quincho.*dos reservas por día.*tercera/ : /barbecue.*two bookings per day.*third/);
+    expect(entries[1]![2]).toMatch(es ? /cuotas pagadas.*pendientes/ : /fees.*paid.*outstanding/);
+    expect(entries[2]![2]).toMatch(es ? /turno.*stock y limpieza/ : /shift.*inventory and cleaning/);
+    expect(club).toContain('<span class="fold" aria-hidden="true">');
   });
 
-  // L40 + T13: six benefits as a ledger, the old way struck through on each line, no icon cards.
-  it("keeps the offer as a ledger of 6 benefits, each with the old way struck through, no icons", () => {
-    const section = sectionOf(page(lang), "offer-title");
-    const items = [...section.matchAll(/<li\b[^>]*\bdata-benefit(?=[\s>])[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1]!);
-    expect(items).toHaveLength(6);
-    for (const item of items) {
-      expect(item).toMatch(/<s\b[^>]*>[^<]{8,}<\/s>/);
-      expect(item).not.toMatch(/<(svg|img)\b/);
-      // The heading comes first: the struck line is never a label above it.
-      expect(item.indexOf("<h3")).toBeLessThan(item.indexOf("<s"));
+  it("previews the work in two numbered folders with localized index, note, photo and extra sheet", () => {
+    const previews = [...html.matchAll(/<div class="preview"><div aria-hidden="true">([^]*?)<\/div><button [^>]*class="folder-toggle" aria-label="([^"]+)"/g)];
+    expect(previews).toHaveLength(2);
+    const titles = es ? [["Bienvenida", "Contrato", "Acceso", "Venta validada"], ["Escuela", "Stock", "Reservas", "Historial de cambios"]]
+      : [["Welcome", "Contract", "Access", "Sale confirmed"], ["School", "Inventory", "Bookings", "Change log"]];
+    for (const [i, [, preview, action]] of previews.entries()) {
+      const sheets = [...preview.matchAll(/class="sheet (\w+)" data-slot="(\d)">([^<]+)</g)];
+      expect(sheets.map(m => m[1])).toEqual(["index", "note", "photo", "extra"]);
+      expect(sheets.map(m => m[2])).toEqual(["0", "1", "2", "3"]);
+      expect(sheets.map(m => m[3])).toEqual(titles[i]);
+      expect(action).toBe(es ? `Agregar ${titles[i]![3]} a la vista previa` : `Add ${titles[i]![3]} to preview`);
+      expect(preview).toContain(`<small>0${i + 1}</small>`);
     }
-    expect(section).toMatch(/<ul\b[^>]*\bclass="[^"]*\bledger\b/);
-    expect(section).toMatch(/<div\b[^>]*\bclass="[^"]*\bplate\b[^"]*"[^>]*>\s*<figure\b[^>]*\bdata-slot="business-owner"/);
   });
 
-  // Fix batch after T13: the tall LG plate left a blank block beside the heading at 1440/768. The
-  // contact now reads heading, intro, composer, rows, with no picture slot and no monogram.
-  it("composes the contact as heading, intro and composer, with no LG plate or picture slot", () => {
-    const section = sectionOf(page(lang), "contact-title");
-    expect(section).not.toMatch(/\bdata-slot=/);
-    expect(section).not.toMatch(/<figure\b/);
-    expect(text(section)).not.toMatch(/\bLG\b/);
-    expect(section).not.toMatch(/\bslot--(sage|blue)\b/);
-    expect(section).not.toMatch(courtColours);
-    // The intro follows the heading directly, then the composer.
-    const afterHead = section.slice(section.indexOf("</h2>") + 5);
-    expect(afterHead).toMatch(/^\s*<p\b[^>]*>[^<]{40,}<\/p>/);
-    expect(section.indexOf("</h2>")).toBeLessThan(section.indexOf('name="topic"'));
-    expect(text(section)).toContain("Tucumán, Argentina");
-    expect(section).toMatch(/<a\b[^>]*\bid="send"[^>]*\bhref="mailto:/);
+  it("keeps the contact on paper, heading then sentence, draft and direct email", () => {
+    expect(contact).not.toMatch(/data-slot=|<figure|<img|\bLG\b|slot--(sage|blue)/);
+    expect(contact).not.toMatch(courtColours);
+    expect(contact).toMatch(/<\/h2><div class="sentence">[^]*?<\/select>\.<\/div><a class="action" id="draft"/);
+    expect(contact).toMatch(/<\/a><p>[^<]{60,}<\/p><p class="direct">[^<]*<a href="mailto:contacto@lautaroguebel.tech">contacto@lautaroguebel.tech<\/a>/);
+    expect(plain(css, ".letter")).toContain("background:var(--plate)");
+    expect(html).toContain('<footer id="lake"><div><b>Lautaro Guebel</b><span>Tucumán, Argentina</span>');
   });
 
-  // The contact follows the offer directly: no closing button there, the closing sentence ends it.
-  // L119 (impeccable live canvas) supersedes the no-button rule: one action under the intro, to the contact.
-  // L120: the user removed the closing sentence in the live canvas; the ledger now ends the section.
-  it("puts one 'tell me your case' action under the intro and ends on the ledger", () => {
-    const section = sectionOf(page(lang), "offer-title");
-    expect(section.match(/\bclass="[^"]*\bbtn\b/g)?.length).toBe(1);
-    expect(section.match(/href="#contact"/g)?.length).toBe(1);
-    expect(text(section)).toContain(lang === "es" ? "Contame tu caso" : "Tell me about your business");
-    expect(section).not.toMatch(/offer__close/);
+  it("follows the offer with one project action and one localized contact action", () => {
+    const intro = html.match(/<p id="offer">[^]*?<\/article>/)?.[0] ?? "";
+    expect(intro.match(/<a /g)).toHaveLength(2);
+    expect(intro).toContain('</p><div class="actions"><a class="cta" href="#cases">');
+    expect(intro).toContain(es ? 'href="#contact">Hablemos de tu negocio</a>' : 'href="#contact">Let’s talk about your business</a>');
+    expect(intro).not.toContain("offer__close");
   });
 
-  // The plan already has a Roles plot; "what I built" no longer repeats it.
-  it("lists what was built at the club without repeating the plan's roles plot", () => {
-    const section = sectionOf(page(lang), "padel-title");
-    const title = lang === "es" ? "Lo que construí" : "What I built";
-    const at = section.indexOf(`${title}</h3>`);
-    expect(at).toBeGreaterThan(-1);
-    const list = section.slice(at, section.indexOf("</ul>", at));
-    const items = [...list.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]!).replace(/&#39;/g, "'").trim());
-    expect(items).toEqual(
-      lang === "es"
-        ? ["Funciona en el celular y en la compu.", "Un historial de cambios que no se borra."]
-        : ["Works on phone and desktop.", "A change history that can't be erased."],
-    );
+  it("explains the six roles once and keeps court bookings outside the club system", () => {
+    const summary = html.match(/class="file club"[^]*?<div class="summary">([^]*?)<\/details>/)?.[1] ?? "";
+    expect(summary).toMatch(es ? /Dejé las canchas.*ya usaban.*demo con seis perfiles/ : /left court bookings.*existing system.*demo with six user roles/);
+    expect(summary).toContain(`href="${caseHref("club-padel", lang)}"`);
+    expect(club).not.toMatch(/seis perfiles|six user roles/);
+    expect(club).toContain(es ? "demo aprobada por el club" : "demo the club approved");
   });
 });
 
-describe("atlas part 2 CSS", () => {
-  const css = shippedCss("es");
+describe("Valle CSS", () => {
+  const css = shippedCss(page("es"));
 
-  // The hero's text veils reach 5rem past the action at the right edge: the hero clips them sideways
-  // (not vertically, so the art and the veils still fade into the next section).
-  it("clips the hero sideways so its veils never widen the page", () => {
-    const hero = plain(css, ".hero");
-    expect(hero).toMatch(/overflow-x:\s*clip/);
-    expect(hero).not.toMatch(/overflow(-y)?:\s*(hidden|clip)\b(?!-)/);
+  it("clips animated scenery without clipping the chapter text", () => {
+    const movingScene = leafRules(css).filter(r => r.selectors.includes(".scene") && r.at.includes("@media (prefers-reduced-motion:no-preference)"));
+    expect(movingScene.some(r => r.body.includes("overflow:clip"))).toBe(true);
+    expect(plain(css, ".valley")).toContain("pointer-events:none");
+    expect(plain(css, ".chapter")).not.toMatch(/overflow(-y)?:(hidden|clip)/);
+    expect(plain(css, ".chapter")).toContain("2 * var(--inset)");
   });
 
-  it("retires the turf, the tracked labels, the blueprint and the court colours", () => {
-    const selectors = leafRules(css).flatMap((r) => r.selectors);
-    expect(selectors.filter((s) => /\.(turf|case-mark|label|blueprint|plist|mark__name)(?![\w-])/.test(s))).toEqual([]);
+  it("retires the turf, blueprint and court colours, using mono chapter labels", () => {
+    const selectors = leafRules(css).flatMap(r => r.selectors);
+    expect(selectors.filter(s => /\.(turf|case-mark|blueprint|plist|mark__name)(?![\w-])/.test(s))).toEqual([]);
+    expect(plain(css, ".label")).toContain("var(--mono)");
     expect(css).not.toMatch(/--(yellow|blue-deep|charcoal)\s*:/);
-    expect(css).not.toMatch(/#ffe927|#1a40b8/i);
+    expect(css).not.toMatch(courtColours);
   });
 
-  // impeccable detector: no bounce or elastic curve. Every shipped cubic-bezier keeps its y control
-  // points inside 0..1, and the envelope's hops decelerate on an exponential ease-out.
-  it("ships no overshooting cubic-bezier and hops the envelope on an exponential ease-out", () => {
-    const curves = [...css.matchAll(/cubic-bezier\(([^)]*)\)/g)].map((m) => m[1]!.split(",").map(Number));
-    expect(curves.length).toBeGreaterThan(0);
-    for (const [, y1, , y2] of curves) {
-      expect(y1).toBeGreaterThanOrEqual(0);
-      expect(y1).toBeLessThanOrEqual(1);
-      expect(y2).toBeGreaterThanOrEqual(0);
-      expect(y2).toBeLessThanOrEqual(1);
+  it("limits overshoot to the folder fan and eases the bird and envelope without bounce", () => {
+    const curves = leafRules(css).flatMap(rule => [...rule.body.matchAll(/cubic-bezier\(([^)]*)\)/g)]
+      .map(m => ({ rule, curve: m[1].split(",").map(Number) })));
+    expect(curves.length).toBeGreaterThan(2);
+    for (const { rule, curve } of curves) {
+      if (rule.selectors.includes(".file:has(summary:focus-visible) .sheet")) {
+        expect(curve).toEqual([0.22, 1.45, 0.36, 1]);
+        expect(rule.at).toContain("@media (prefers-reduced-motion:no-preference)");
+      } else {
+        for (const y of [curve[1], curve[3]]) {
+          expect(y).toBeGreaterThanOrEqual(0);
+          expect(y).toBeLessThanOrEqual(1);
+        }
+      }
     }
-    for (const name of ["flow-hop-x", "flow-hop-y"]) {
-      const at = css.indexOf(`@keyframes ${name}`);
-      expect(at, name).toBeGreaterThan(-1);
-      const body = css.slice(at, css.indexOf("}}", at));
-      const used = [...body.matchAll(/cubic-bezier\(([^)]*)\)/g)].map((m) => m[1]!.split(",").map(Number).join(","));
-      expect(used).toHaveLength(4);
-      expect(new Set(used)).toEqual(new Set(["0.16,1,0.3,1"]));
-    }
+    expect(css).toContain("animation:hop var(--t-reveal) var(--ease-out)");
+    expect(css).toMatch(/\.envelope,\.envelope \.flap[^{}]*\{transition:translate [^;]*var\(--ease-out\)/);
   });
 
-  // The footer's focus ring was the last court colour; it now uses the world's ink.
-  it("retires the --blue token and focuses the footer in ink", () => {
+  it("retires blue and focuses footer links with a high-contrast brick outline", () => {
     expect(css).not.toMatch(/--blue\b/);
-    expect(plain(css, ".foot")).toMatch(/--focus:\s*var\(--ink\)/);
+    expect(plain(css, ":focus-visible")).toContain("outline:3px solid var(--brick)");
+    expect(plain(css, "footer")).toContain("background:var(--plate)");
+    expect(plain(css, "footer a")).toContain("min-height:44px");
   });
 
-  it("draws the cable in ink and sage only, with no dark-ground variant left", () => {
-    const cable = leafRules(css).filter((r) => r.selectors.some((s) => s.startsWith(".cable")));
-    expect(cable.length).toBeGreaterThan(0);
-    expect(cable.filter((r) => r.selectors.some((s) => /data-dark/.test(s)))).toEqual([]);
-    expect(page("es")).not.toMatch(/data-dark/);
+  it("draws the process thread in straw on ink, behind the numbered stops", () => {
+    expect(plain(css, ".process")).toContain("background:var(--ink)");
+    const thread = plain(css, ".thread");
+    expect(thread).toContain("background:var(--straw)");
+    expect(thread).toContain("pointer-events:none");
+    expect(thread).toContain("z-index:1");
+    expect(plain(css, ".track .number")).toContain("z-index:2");
+    expect(page("es")).not.toContain("data-dark");
   });
 });
