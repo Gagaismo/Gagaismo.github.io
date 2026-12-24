@@ -1,28 +1,19 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// T23, the calm + modern finish (S12). The taste inspector failed two things T20-T21 added: a soft shadow
-// under the hero's glass panels ("shadow") and under the header's pills, the wordmark and the action being
-// links ("button-fx"). Glass is set apart by its blur, fill and rim of light; the drawn phone is again the
-// only thing that casts a shadow.
-//
-// The phone in the "Después" column took its height from the 4:3 slot, minus the caption, so with
-// two columns it shrank to 55 x 113 CSS px at 721 (61 x 125 at 768, 156 x 318 at 1440) and to 58 x 117 at
-// 1920. Its size now comes from its width, never under 180 px, and the slot grows to hold it; the frame
-// keeps its 308:628 ratio and the caption stays under it.
+import { languages, type Lang } from "../../src/i18n/ui";
+import { caseHref } from "../../src/i18n/cases";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
-const pages = ["es", "en"];
+const langs = Object.keys(languages) as Lang[];
 const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
 
-const shippedCss = () => {
-  const assets = join(dist, "_astro");
-  const files = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(join(assets, file), "utf8"));
-  const inline = pages.flatMap((path) => [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!));
+const shippedCss = (html: string) => {
+  const files = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="(\/[-\w./]+\.css)"/g)]
+    .map((m) => readFileSync(join(dist, m[1]!), "utf8"));
+  const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!);
   return [...files, ...inline].join("\n");
 };
 const unscoped = (s: string) => s.replace(/\[data-astro-cid-[\w-]+\]/g, "").trim();
@@ -49,46 +40,74 @@ const leafRules = (css: string) => {
   }
   return out;
 };
-const rules = leafRules(shippedCss());
-/** Bodies of the rules whose selector list has exactly `selector`, under an at-rule matching `at` (none if omitted). */
-const body = (selector: string, at?: RegExp) =>
+const lookup = (rules: ReturnType<typeof leafRules>) => (selector: string, at?: RegExp) =>
   rules
     .filter((r) => r.selector.split(",").map((s) => s.trim()).includes(selector) && (at ? at.test(r.at) : !r.at))
     .map((r) => r.body)
     .join(";");
 const phone = /max-width:\s*720px|width\s*<=\s*720px/;
 
-describe("T23: the phone in the after column keeps a legible size", () => {
-  it("sizes the phone by its width, 180 px at the least, with two columns", () => {
-    const phone = body(".phones .phone");
-    const width = phone.match(/(?:^|;)\s*width:\s*clamp\(\s*(\d+)px/);
-    expect(width, phone).not.toBeNull();
-    expect(Number(width![1])).toBeGreaterThanOrEqual(180);
-    expect(phone).toMatch(/height:\s*auto/);
-    expect(phone).not.toMatch(/height:\s*100%/);
+describe.each(langs)("Valle responsive layers /%s/", (lang) => {
+  const html = read(lang);
+  const body = lookup(leafRules(shippedCss(html)));
+
+  it("sizes the annotated phone by width and lets its illustration set the height", () => {
+    expect(body(".phone")).toContain("width:min(100%,17rem)");
+    expect(body(".phone", phone)).toContain("width:min(100%,15rem)");
+    expect(body(".phone img")).toContain("width:100%");
+    expect(body(".phone img")).toContain("height:auto");
+    expect(body(".phone .pin")).toContain("width:44px;height:44px");
+    expect(body(".phone .pin")).toContain("transform:translateY(-50%)");
   });
 
-  it("lets the slot grow to hold the phone and its caption", () => {
-    expect(body(".side--after .slot")).toMatch(/aspect-ratio:\s*auto/);
+  it("switches from adjacent notes to a reserved live caption in the stacked layout", () => {
+    expect(body(".pair")).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
+    expect(body(".pair", phone)).toContain("grid-template-columns:1fr");
+    expect(body(".caption-mobile")).toContain("display:none");
+    expect(body(".notes", phone)).toContain("display:none");
+    expect(body(".caption-mobile", phone)).toContain("display:block");
+    expect(body(".caption-mobile", phone)).toContain("min-height:8rem");
+    expect(html.includes('class="caption-mobile" aria-live="polite"')).toBe(true);
   });
 
-  // L116: the user removed the home caption in the live canvas; the frame's ratio still holds.
-  it("keeps the frame's 308:628 ratio", () => {
-    expect(body(".phone")).toMatch(/aspect-ratio:\s*308\s*\/\s*628/);
+  it("keeps the 308:628 frame on the automation case", () => {
+    const automation = read(caseHref("automation", lang));
+    expect(automation.includes('class="phone screen__phone"')).toBe(true);
+    expect(lookup(leafRules(shippedCss(automation)))(".phone")).toMatch(/aspect-ratio:\s*308\s*\/\s*628/);
+  });
+
+  it("uncovers the entire padel plan behind the folded photo without capturing vertical scroll", () => {
+    const plan = html.match(/<button id="plan"[^]*?<\/button>/)?.[0] ?? "";
+    expect(plan).toContain('aria-pressed="false" aria-controls="systems"');
+    expect(plan).toMatch(/class="under" src="\/valle\/plan.webp"[^]*class="front" src="\/valle\/club.webp"[^]*class="fold"/);
+    expect(body("#plan")).toContain("aspect-ratio:1.5");
+    expect(body("#plan")).toContain("touch-action:pan-y pinch-zoom");
+    expect(body("#plan img")).toContain("object-fit:cover");
+    expect(body("#plan .under")).toContain("object-fit:contain");
+    expect(body(".front")).toContain("clip-path:polygon(0 0,100% 0,100% 76%,84% 100%,0 100%)");
+    expect(body("#plan[aria-pressed=true] .front")).toContain("clip-path:polygon(0 0,0 0,0 0,0 0,0 0)");
+    expect(body("#plan[aria-pressed=true] .fold")).toContain("transform:translate(-625%,-425%)");
+    expect(body("#plan", phone)).not.toMatch(/aspect-ratio|touch-action/);
+  });
+
+  it("keeps landscape navigation and actions flat, with only inset light on glass controls", () => {
+    for (const selector of ["nav a", ".cta", ".book .action"]) {
+      expect(body(selector)).not.toBe("");
+      expect(body(selector)).not.toMatch(/box-shadow|drop-shadow/);
+    }
+    expect(body(":root")).not.toContain("--glass-lift");
+    expect(body(":root")).toMatch(/--glass-rim:inset [^,;]+, inset [^,;]+;/);
+    for (const selector of [".clock", "#motion-toggle", ".cover"]) {
+      expect(body(selector)).toMatch(/box-shadow:var\(--glass-rim\)(;|$)/);
+    }
   });
 });
 
-// The inspector read the padel plan's four smaller plots as a row of identical cards on phones once they
-// took the control radius (T20): on phones they keep plots of different sizes, like on wide screens.
-describe("T23: the padel plan's plots on phones", () => {
-  it("lays the last two plots across the whole sheet, so the four never form a grid of equal boxes", () => {
-    for (const plot of [".plot--3", ".plot--4"]) expect(body(plot, phone), plot).toMatch(/grid-column:\s*span 2/);
-    for (const plot of [".plot--1", ".plot--2"]) expect(body(plot, phone), plot).toMatch(/grid-column:\s*span 1/);
-  });
-});
+const cases = langs.flatMap(lang => [caseHref("automation", lang), caseHref("club-padel", lang)]);
+describe.each(cases)("case glass casts no shadow %s", (path) => {
+  const body = lookup(leafRules(shippedCss(read(path))));
 
-describe("T23: glass casts no shadow", () => {
-  it("keeps the hero's glass panels to their rim of light, with no lift", () => {
+  it("keeps the case glass panels to their rim of light, with no lift", () => {
     expect(body(".glass")).toMatch(/box-shadow:\s*var\(--glass-rim\)\s*(;|$)/);
   });
 
