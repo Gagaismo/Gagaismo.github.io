@@ -1,32 +1,18 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// L72: "en el hero quiero agregar algo similar en lo que hicimos en el footer [...] inspirado en la caña
-// de azucar y los campos de tucuman". The engraving of the cane fields fills the bottom of the hero, full
-// bleed and behind the text, with a living loop in CSS only: the camera pushes in, the cane in both
-// corners sways, smoke drifts from the mill's chimney and a gust ripples the field. Static under
-// prefers-reduced-motion.
+import { languages, type Lang } from "../../src/i18n/ui";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const page = (lang: string) => readFileSync(join(dist, lang, "index.html"), "utf8");
-const langs = ["es", "en"] as const;
+const langs = Object.keys(languages) as Lang[];
 
-const hero = (html: string) => {
-  const start = html.search(/<section\b[^>]*\bclass="hero\b/);
-  return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
-};
-
-// From the art's opening tag to the headline.
-const artOf = (section: string) => section.slice(section.lastIndexOf("<", section.indexOf("data-hero-art")), section.indexOf("<h1"));
-
-const shippedCss = (lang: string) => {
-  const assets = join(dist, "_astro");
-  const files = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(join(assets, file), "utf8"));
-  const inline = [...page(lang).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!);
+const shippedCss = (html: string) => {
+  const files = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="(\/[-\w./]+\.css)"/g)]
+    .map((m) => readFileSync(join(dist, m[1]!), "utf8"));
+  const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!);
   return [...files, ...inline].join("\n");
 };
 
@@ -67,135 +53,92 @@ function keyframes(css: string): Map<string, string> {
   return out;
 }
 
-const numbers = (s: string, re: RegExp) => [...s.matchAll(re)].map((m) => Number(m[1]));
-const base = (selector: string, name: string) => new RegExp(`^\\.${name}(:|$)`).test(selector);
-const plain = (all: ReturnType<typeof rules>, name: string) =>
-  all.filter((r) => r.selectors.some((s) => base(s, name)) && !r.at.length);
-const animationOf = (all: ReturnType<typeof rules>, name: string) =>
-  plain(all, name)
-    .map((r) => r.body.match(/animation:[^;]*?\b(hero-[\w-]+)/)?.[1])
-    .find(Boolean) ?? "";
-const reducedMotion = (all: ReturnType<typeof rules>) =>
-  all.filter((r) => r.at.some((at) => /prefers-reduced-motion:\s*reduce/.test(at)));
+describe.each(langs)("Valle landscape /%s/", (lang) => {
+  const html = page(lang);
+  const art = html.match(/<div class="valley"[^]*?<\/div><\/div>/)?.[0] ?? "";
+  const css = shippedCss(html);
+  const all = rules(css);
+  const frames = keyframes(css);
+  const body = (selector: string, media?: RegExp) => all
+    .filter(r => r.selectors.includes(selector) && (media ? r.at.some(at => media.test(at)) : !r.at.length))
+    .map(r => r.body).join(";");
+  const motion = /prefers-reduced-motion:\s*no-preference/;
+  const phone = /width\s*<=\s*720px|max-width:\s*720px/;
 
-describe.each(langs)("hero art /%s/", (lang) => {
-  it("puts the cane-field engraving in the hero, hidden from assistive tech", () => {
-    const section = hero(page(lang));
-    const art = section.match(/<([a-z]+)\b[^>]*\bdata-hero-art(?=[\s>])[^>]*>/)?.[0] ?? "";
-    expect(art).not.toBe("");
-    expect(art).toMatch(/\baria-hidden="true"/);
-    // Behind the text in source order too: the art comes before the headline.
-    expect(section.indexOf("data-hero-art")).toBeLessThan(section.indexOf("<h1"));
+  it("places decorative art behind the headline, outside the accessibility tree", () => {
+    expect(art).toMatch(/^<div class="valley" aria-hidden="true"><div class="sky-art" aria-hidden="true">/);
+    expect(html.includes('<div class="scene" data-sky="sun">' + art)).toBe(true);
+    expect(html.indexOf(art)).toBeLessThan(html.indexOf("<h1>"));
+    expect(art).not.toMatch(/tabindex|<a\b|<button/);
   });
 
-  it("delivers it as responsive AVIF/WebP, loaded eagerly, high priority once, decorative", () => {
-    const art = artOf(hero(page(lang)));
-    const imgs = art.match(/<img\b[^>]*>/g) ?? [];
-    expect(imgs.length).toBeGreaterThanOrEqual(1);
-    for (const img of imgs) {
-      expect(img).toMatch(/\bsrc="[^"]*hero-fields[^"]*"/);
-      expect(img).toMatch(/\bloading="eager"/);
-      expect(img).not.toMatch(/\bloading="lazy"/);
-      // Decorative: an empty alt, which Astro writes as a bare `alt`.
-      expect(img).toMatch(/\salt(="")?(?=[\s>])/);
+  it("paints dusk immediately and aligns the transparent day and night overlays to it", () => {
+    expect(body(".valley")).toContain("background:url(/valle/dusk.webp) 82% 58%/cover no-repeat");
+    expect(body(".valley")).toContain("image-rendering:pixelated");
+    for (const [layer, time] of [["before", "day"], ["after", "night"]]) {
+      const overlay = body(".valley:" + layer);
+      expect(overlay).toContain("background-image:url(/valle/" + time + ".webp)");
+      expect(overlay).toContain("opacity:var(--" + time + ",0)");
+      for (const rule of ["background-size:cover", "background-position:inherit", "inset:0"]) expect(overlay).toContain(rule);
     }
-    expect(imgs.filter((img) => /\bfetchpriority="high"/.test(img))).toHaveLength(1);
-    expect(art).toMatch(/<source\b[^>]*\btype="image\/avif"/);
-    expect(art).toMatch(/<source\b[^>]*\btype="image\/webp"/);
-    expect(art).toMatch(/<source\b[^>]*\bsrcset="[^"]*\b4100w/);
-    expect(art).not.toMatch(/<script\b/);
+    expect(art).not.toMatch(/<img|<script/);
   });
 
-  it("draws the chimney smoke and the wind in markup, no text and nothing to fetch", () => {
-    const art = artOf(hero(page(lang)));
-    expect(art.match(/\bdata-hero-smoke(?=[\s>])/g) ?? []).toHaveLength(1);
-    const filters = art.match(/<filter\b[\s\S]*?<\/filter>/g) ?? [];
-    expect(filters).toHaveLength(1);
-    expect(filters[0]).toMatch(/<animate\b[^>]*\brepeatCount="indefinite"/);
-    expect(filters[0]).toMatch(/<feDisplacementMap\b/);
+  it("draws three birds, a meteor and thirteen staggered fireflies without secondary fetches", () => {
+    expect(art.match(/<svg class="flock"[^>]+shape-rendering="crispEdges">[^]*?<\/svg>/)?.[0].match(/<path d="M/g)).toHaveLength(3);
+    expect(art.match(/class="meteor"/g)).toHaveLength(1);
+    const lights = [...art.matchAll(/class="firefly" style="[^"]*--cycle:([4-7])s;--offset:(-[\d.]+)s"/g)];
+    expect(new Set(lights.map(m => m[2])).size).toBe(13);
+    expect(art).not.toMatch(/src=|href=|url\(/);
     expect(art.replace(/<[^>]+>/g, "").trim()).toBe("");
   });
-});
 
-describe("hero art CSS", () => {
-  it("lies full bleed behind the hero content, its sky masked into the page", () => {
-    const all = rules(shippedCss("es"));
-    const art = plain(all, "hero__art").map((r) => r.body).join(";");
-    expect(art).toMatch(/position:\s*absolute/);
-    expect(art).toMatch(/z-index:\s*-1\b/);
-    expect(art).toMatch(/inset:\s*0\b|left:\s*0\b[\s\S]*right:\s*0\b|right:\s*0\b[\s\S]*left:\s*0\b/);
-    const hero = plain(all, "hero").map((r) => r.body).join(";");
-    expect(hero).toMatch(/position:\s*relative/);
-    // The sky fades out from the top: transparent first, opaque further down (the minifier writes
-    // `transparent` as #0000 and drops the default direction).
-    const masked = all.filter(
-      (r) =>
-        r.selectors.some((s) => /^\.hero__/.test(s)) &&
-        /mask-image:\s*linear-gradient\((to bottom,\s*)?(transparent|#0000(0000)?)\b/.test(r.body),
-    );
-    expect(masked.length).toBeGreaterThan(0);
+  it("fills the isolated scene and anchors the mobile crop below the copy", () => {
+    for (const rule of ["isolation:isolate", "position:relative"]) expect(body(".scene")).toContain(rule);
+    for (const rule of ["position:absolute", "z-index:-3", "inset:0", "pointer-events:none"]) expect(body(".valley")).toContain(rule);
+    const crop = body(".valley", phone);
+    expect(crop).toContain("background-position:80% bottom");
+    expect(crop).toContain("height:clamp(26rem,58svh,34rem)");
+    expect(crop).toContain("inset:auto 0 0");
   });
 
-  // L74/L75 gave the lead and the actions a feathered paper veil. S12 (T20) replaces it with the glass
-  // panels of tests/build/glass.test.ts, whose fill keeps ink AA over the darkest stroke of the art.
-  it("sets the lead and the actions on glass instead of a veil", () => {
-    const all = rules(shippedCss("es"));
-    for (const name of ["hero__lead", "hero__act"]) {
-      const veil = all.filter((r) => r.selectors.some((s) => new RegExp(`^\\.${name}:{1,2}before$`).test(s)));
-      expect(veil, name).toEqual([]);
-    }
-    const section = hero(page("es"));
-    expect(section).toMatch(/class="[^"]*\bhero__lead\b[^"]*\bglass\b/);
-    expect(section).toMatch(/class="[^"]*\bhero__act\b[^"]*\bglass\b/);
+  it("shades the reading column with daylight compensation and a vertical mobile fade", () => {
+    expect(html.includes('<div class="shade" aria-hidden="true">')).toBe(true);
+    expect(body(".shade")).toContain("z-index:-2");
+    expect(body(".shade", /width>=721px|min-width:721px/)).toMatch(/linear-gradient\(90deg,.*var\(--ink\) calc\(66% \+ 15% \* var\(--day,0\)\).*var\(--shade-edge,42%\)/);
+    expect(body(".shade", phone)).toMatch(/linear-gradient\(0deg,transparent .*var\(--ink\) clamp\(26rem,58svh,34rem\)/);
+    expect(body("article p")).toContain("max-width:min(40vw,26rem)");
+    expect(body(".cta")).toContain("background:var(--straw)");
   });
 
-  it("moves the camera, sways the cane in both corners from its base and drifts the smoke", () => {
-    const css = shippedCss("es");
-    const all = rules(css);
-    const frames = keyframes(css);
-
-    const camera = frames.get(animationOf(all, "hero__scene")) ?? "";
-    expect(Math.max(...numbers(camera, /scale\(([\d.]+)\)/g))).toBeGreaterThanOrEqual(1.05);
-    expect(plain(all, "hero__scene").map((r) => r.body).join(";")).toMatch(/animation:(?=[^;]*\bease-in-out\b)/);
-
-    for (const side of ["hero__cane--left", "hero__cane--right"]) {
-      expect(all.some((r) => r.selectors.some((s) => base(s, side)))).toBe(true);
-    }
-    const sway = frames.get(animationOf(all, "hero__sway")) ?? "";
-    // The minifier writes skewX() as skew().
-    expect(Math.max(...numbers(sway, /skew(?:X)?\(-?([\d.]+)deg\)/g))).toBeGreaterThanOrEqual(1.5);
-    expect(plain(all, "hero__sway").map((r) => r.body).join(";")).toMatch(/transform-origin:[^;]*\b100%/);
-
-    const smoke = frames.get(animationOf(all, "hero__puff")) ?? "";
-    expect(smoke).toMatch(/translate\(/);
-    expect(smoke).toMatch(/opacity:\s*0\b/);
+  it("moves the camera on exit, flaps wings and gives each weather effect a distinct path", () => {
+    expect(body(".valley", motion)).toMatch(/drift view\(\);animation-range:exit/);
+    expect(frames.get("drift")).toContain("translateY(4%)scale(1.09)");
+    expect(body(".flock path", motion)).toContain("steps(3,end) infinite flap-wing");
+    expect(frames.get("flap-wing")).toContain("scaleY(-.62)");
+    expect(frames.get("rise-over-ridge")).toContain("translate:36vw -12vh");
+    expect(frames.get("star-trail")).toContain("translate:-24vw 15vw");
+    expect(frames.get("glow")).toContain("translate:-4px -56px");
+    expect(body(".scene[data-sky=rain]:after", motion)).toContain("steps(6,end) infinite raindrops");
+    expect(frames.get("raindrops")).toContain("translate:-8px 22px");
   });
 
-  it("keeps every hero art animation slow: 5 s or longer", () => {
-    const all = rules(shippedCss("es"));
-    const art = ["hero__scene", "hero__band--far", "hero__sway", "hero__puff"];
-    for (const name of art) {
-      const body = plain(all, name).map((r) => r.body).join(";");
-      const seconds = numbers(body, /animation:[^;]*?\b([\d.]+)s\b/g);
-      expect(seconds.length, name).toBeGreaterThan(0);
-      expect(Math.min(...seconds), name).toBeGreaterThanOrEqual(5);
-    }
+  it("spaces the long sky loops apart and keeps the flock and meteor in the mobile crop", () => {
+    expect(body(".scene[data-sky=sun] .flock", motion)).toContain("animation:15s linear infinite rise-over-ridge");
+    expect(body(".scene[data-sky=moon] .meteor", motion)).toContain("animation:9s ease-out infinite star-trail");
+    expect(body(".scene:not([data-sky=rain]) .firefly", motion)).toContain("animation:glow var(--cycle) ease-in-out var(--offset) infinite");
+    expect(body(".flock", phone)).toContain("top:51%;left:32%");
+    expect(body(".meteor", phone)).toContain("top:43%");
   });
 
-  it("stops every hero art animation under prefers-reduced-motion and hides the smoke and wind layers", () => {
-    const all = rules(shippedCss("es"));
-    // The hero's entrance animations live inside a no-preference block already; the art runs always.
-    const animated = all.filter(
-      (r) =>
-        /(?:^|;)\s*animation:\s*(?!none)/.test(r.body) &&
-        r.selectors.some((s) => /^\.hero__/.test(s)) &&
-        !r.at.some((at) => /prefers-reduced-motion:\s*no-preference/.test(at)),
-    );
-    expect(animated.length).toBeGreaterThanOrEqual(4);
-    const reduced = reducedMotion(all);
-    const stopped = reduced.filter((r) => /animation:\s*none/.test(r.body)).flatMap((r) => r.selectors);
-    for (const rule of animated) for (const s of rule.selectors) expect(stopped).toContain(s);
-    const hidden = reduced.filter((r) => /display:\s*none/.test(r.body)).flatMap((r) => r.selectors);
-    for (const name of ["hero__smoke", "hero__wind"]) expect(hidden.some((s) => base(s, name)), name).toBe(true);
+  it("leaves sky effects hidden unless motion is allowed by both OS and visitor", () => {
+    expect(body(".sky-art")).toContain("display:none");
+    const visible = all.filter(r => r.selectors.some(s => s.includes(".sky-art")) && /display:block/.test(r.body));
+    expect(visible).toHaveLength(1);
+    expect(visible[0]!.selectors.join(",")).toContain("html:not(.quiet) :is(.sky-art,.ripples)");
+    expect(visible[0]!.at.some(at => motion.test(at))).toBe(true);
+    const effects = all.filter(r => /(?:^|;)(animation|transition):(?!none)/.test(r.body));
+    expect(effects.length).toBeGreaterThanOrEqual(10);
+    for (const r of effects) expect(r.at.some(at => motion.test(at)), r.selectors.join(",")).toBe(true);
   });
 });
