@@ -1,25 +1,22 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { home } from "../../src/i18n/home";
+import { caseHref } from "../../src/i18n/cases";
+import { languages, type Lang } from "../../src/i18n/ui";
+import { valle } from "../../src/i18n/valle";
 
-// T22, S12 (L101): the motion the user picked from the scroll cheat sheet. The engravings move with the
-// scroll (parallax and a slow zoom, sheet #10 and #11), section headings come in word by word (#04 and
-// #06), and "Cómo trabajo" becomes a stack of cards that slide over one another (#20). Every one is off
-// under reduced motion, and the page reads the same without them.
+const langs = Object.keys(languages) as Lang[];
+const cases = langs.flatMap((lang) =>
+  (["automation", "club-padel"] as const).map((key) => ({ lang, path: caseHref(key, lang) })),
+);
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
-const langs = ["es", "en"] as const;
-const pages = ["es", "en", "es/casos/automatizacion", "en/cases/automation", "es/casos/club-de-padel", "en/cases/padel-club"];
-const assets = join(dist, "_astro");
-
-const shippedCss = () => {
-  const files = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(join(assets, file), "utf8"));
-  const inline = pages.flatMap((path) => [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!));
+const shippedCss = (html: string) => {
+  const files = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="(\/_astro\/[\w.-]+\.css)"/g)]
+    .map((m) => readFileSync(join(dist, m[1]!), "utf8"));
+  const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!);
   return [...files, ...inline].join("\n");
 };
 const unscoped = (s: string) => s.replace(/\[data-astro-cid-[\w-]+\]/g, "").trim();
@@ -56,10 +53,6 @@ const keyframes = (css: string) => {
   }
   return out;
 };
-const css = shippedCss();
-const rules = leafRules(css);
-const frames = keyframes(css);
-const has = (r: (typeof rules)[number], selector: string) => r.selectors.includes(selector);
 const supportsTimeline = /@supports[^{]*animation-timeline/;
 const noPreference = /prefers-reduced-motion:\s*no-preference/;
 const reduce = /prefers-reduced-motion:\s*reduce/;
@@ -72,9 +65,12 @@ const decode = (s: string) =>
     .replace(/&amp;/g, "&");
 const textOf = (html: string) => decode(html.replace(/<[^>]+>/g, ""));
 
-describe("parallax and scroll zoom on the engravings", () => {
-  // Each layer that moves with the scroll: the whole picture, the far mountains, and what stands in front.
-  const layers = [".hero__frame", ".hero__band--far", ".hero__cane--left", ".hero__cane--right", ".foot__scene", ".foot__band--far", ".foot__band--near"];
+describe.each(cases)("Base scroll motion $path", ({ path }) => {
+  const css = shippedCss(read(path));
+  const rules = leafRules(css);
+  const frames = keyframes(css);
+  const has = (r: (typeof rules)[number], selector: string) => r.selectors.includes(selector);
+  const layers = [".foot__scene", ".foot__band--far", ".foot__band--near"];
 
   it.each(layers)("%s moves with the scroll only where the browser ties animations to it, and only for motion-allowed readers", (selector) => {
     const timed = rules.filter((r) => has(r, selector) && /animation-timeline:[^;]*--[\w-]+/.test(r.body));
@@ -85,9 +81,8 @@ describe("parallax and scroll zoom on the engravings", () => {
     }
   });
 
-  it("names a view timeline on the hero and on the footer's picture, and moves the layers with transform properties only", () => {
+  it("names a view timeline on the footer's picture, and moves the layers with transform properties only", () => {
     const named = rules.filter((r) => /view-timeline(-name)?:\s*--[\w-]+/.test(r.body)).flatMap((r) => r.selectors);
-    expect(named).toContain(".hero");
     expect(named).toContain(".foot__art");
     const scrollFrames = rules
       .filter((r) => layers.some((l) => has(r, l)) && supportsTimeline.test(r.at))
@@ -105,7 +100,6 @@ describe("parallax and scroll zoom on the engravings", () => {
 
   it("keeps the living loops running beside the scroll: the far mountains still lag on their own clock", () => {
     for (const [selector, loop] of [
-      [".hero__band--far", "hero-far"],
       [".foot__band--far", "foot-far"],
       [".foot__scene", "foot-camera"],
       [".foot__band--near", "foot-near"],
@@ -124,16 +118,14 @@ describe("parallax and scroll zoom on the engravings", () => {
     // And the global switch still turns every animation off.
     expect(rules.some((r) => reduce.test(r.at) && has(r, "*") && /animation:\s*none\s*!important/.test(r.body))).toBe(true);
   });
-});
 
-describe("headings come in word by word", () => {
   const headings = (html: string) =>
     [...html.matchAll(/<(h1|h2)\b([^>]*\bclass="[^"]*\b(?:head|subhead|top__title)\b[^"]*"[^>]*)>([\s\S]*?)<\/\1>/g)].map((m) => ({
       attrs: m[2]!,
       inner: m[3]!,
     }));
 
-  it.each(pages)("/%s/: every section, chapter and case heading has the word hook and reads as one plain string", (path) => {
+  it("every section, chapter and case heading has the word hook and reads as one plain string", () => {
     const found = headings(read(path));
     expect(found.length, path).toBeGreaterThanOrEqual(5);
     for (const { attrs, inner } of found) {
@@ -147,14 +139,6 @@ describe("headings come in word by word", () => {
       expect(inner.match(/<span\b[^>]*\bclass="[^"]*\bw\b[^"]*"/g)?.length, text).toBe(words.length);
       expect(text, text).toBe(text.trim());
       expect(text, text).not.toMatch(/\s{2,}/);
-    }
-  });
-
-  it.each(langs)("/%s/: the home headings read exactly as the copy", (lang) => {
-    const texts = headings(read(lang)).map((h) => textOf(h.inner));
-    const copy = home[lang];
-    for (const title of [copy.change.title, copy.flow.title, copy.method.title, copy.padel.title, copy.offer.title, copy.contact.title]) {
-      expect(texts).toContain(title);
     }
   });
 
@@ -179,70 +163,115 @@ describe("headings come in word by word", () => {
   });
 });
 
-describe("Cómo trabajo as stacking cards", () => {
-  const method = (html: string) => {
-    const start = html.indexOf('id="method"');
-    return html.slice(start, html.indexOf("</section>", start));
-  };
+describe.each(langs)("Valle scroll motion /%s/", (lang) => {
+  const html = read(lang);
+  const css = shippedCss(html);
+  const rules = leafRules(css);
+  const frames = keyframes(css);
+  const code = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].map((m) => {
+    const src = m[1]!.match(/src="(\/_astro\/[\w.-]+\.js)"/)?.[1];
+    return src ? readFileSync(join(dist, src), "utf8") : m[2];
+  }).join("\n");
+  const copy = valle[lang];
+  const method = html.slice(html.indexOf('id="method"'), html.indexOf('id="contact"'));
 
-  it.each(langs)("/%s/: lists the five steps as cards, each with its sheet, and no carousel", (lang) => {
-    const section = method(read(lang));
-    // data-cards, not data-stack: tests/build/home.test.ts keeps the old technology stack's hook out.
-    const list = section.match(/<ol\b[^>]*\bdata-cards(?=[\s>=])[^>]*>/)?.[0] ?? "";
-    expect(list).not.toBe("");
-    expect(list).toMatch(/\baria-label="[^"]{4,}"/);
-    const cards = section.split(/<li\b[^>]*\bclass="[^"]*\bstage\b/).slice(1);
-    expect(cards).toHaveLength(5);
-    for (const card of cards) expect(card).toMatch(/<figure class="stage__art/);
-    expect(section).not.toMatch(/\bclass="(tally|swipe|method__foot)\b/);
-    expect(section).not.toMatch(/\bdata-steps\b/);
-    expect(section).not.toMatch(/\brole="region"/);
+  it.each([
+    [".valley", "drift", "view()", "transform:translateY(4%)scale(1.09)"],
+    [".thread", "ink-line", "view()", "scale:1"],
+    ["body:before", "read-progress", "scroll(root)", "scale:0 1}to{scale:1"],
+  ] as const)("%s tracks reading only with timeline support and motion allowed", (selector, name, timeline, frame) => {
+    const timed = rules.filter((r) => r.selectors.includes(selector) && /animation:[^;]*(view|scroll)\(/.test(r.body));
+    expect(timed).toHaveLength(1);
+    expect(timed[0]!.at).toMatch(supportsTimeline);
+    expect(timed[0]!.at).toMatch(noPreference);
+    expect(timed[0]!.body).toContain(`animation:linear both ${name} ${timeline}`);
+    expect(frames.get(name)).toContain(frame);
+    const stopped = rules.filter((r) => r.selectors.includes(`.quiet ${selector}`)
+      || (r.selectors.some((s) => s.startsWith(".quiet :is(")) && r.selectors.includes(selector)));
+    expect(stopped.some((r) => r.body.includes("animation:none!important"))).toBe(true);
   });
 
-  it("drops the sideways scroll, the tally and the hint from the stylesheet", () => {
-    expect(css).not.toMatch(/scroll-snap-type:\s*x/);
-    expect(css).not.toMatch(/scroll-timeline:\s*--steps/);
+  it("keeps the weather loops off under reduced motion and out of view", () => {
+    for (const name of ["rise-over-ridge", "star-trail", "raindrops", "glow"]) {
+      const loop = rules.filter((r) => r.body.includes("animation:") && r.body.includes(name));
+      expect(loop).toHaveLength(1);
+      expect(loop[0]!.at).toMatch(noPreference);
+      expect(loop[0]!.body).toContain("infinite");
+      expect(frames.get(name)).toContain("translate:");
+    }
+    expect(css).toContain(".away .sky-art,.away .ripples{display:none!important");
+    expect(code).toMatch(/classList\.toggle\(.away.,!\w+\.isIntersecting\)/);
+  });
+
+  it("keeps the six headings readable without the entrance animation", () => {
+    const headings = [...html.matchAll(/<(h[12])\b([^>]*)>(.*?)<\/\1>/g)];
+    expect(headings).toHaveLength(6);
+    for (const heading of headings) {
+      expect(heading[0]).not.toMatch(/aria-hidden|aria-label|sr-only|\bhidden\b/);
+      expect(textOf(heading[3]!)).not.toMatch(/^\s|\s$|\s{2,}/);
+    }
+    expect(headings.map((m) => textOf(m[3]!.replace(/<br>/g, " ")))).toEqual([
+      `${copy.headline} ${copy.emphasis}`, copy.decisions, copy.academyTitle, copy.clubTitle,
+      `${copy.questions} ${copy.guide}`, `${copy.change} ${copy.remainder}`,
+    ]);
+  });
+
+  it("staggers the introduction only at the top and reveals chapter headings once in view", () => {
+    expect(code).toMatch(/scrollY<20&&!location.hash.*signature.*h1.*day-controls.*\*65\)/);
+    expect(code).toMatch(/opacity:\.8,translate:.0 17px.*opacity:1,translate:.0 0.*520/);
+    expect(code).toMatch(/isIntersecting.*unobserve.*matches\(.h2.\)\?75:0.*\.book h2/);
+    expect(code).toMatch(/prefers-reduced-motion: reduce.*!\w+\.matches&&!\w+\.classList.contains\(.quiet.\)/s);
+    expect(code).toMatch(/getAnimations.*cancel\(\)/);
+    expect(code).toContain("aria-pressed");
+    expect(code).toContain("#motion-toggle");
+  });
+
+  it("offers five numbered native disclosures, opening only the first without JS", () => {
+    expect(method).toContain('<span class="thread" aria-hidden="true"></span>');
+    const entries = [...method.matchAll(/<details name="method"( open)?>(.*?)<\/details>/g)];
+    expect(entries).toHaveLength(5);
+    const keys = ["assessment", "architecture", "experience", "integrations", "testing"] as const;
+    keys.forEach((key, index) => {
+      const [, open, entry] = entries[index]!;
+      expect(Boolean(open)).toBe(index === 0);
+      expect(entry).toContain(`<summary><span class="number">0${index + 1}</span>${copy[key]}<span class="toggle"></span></summary>`);
+      expect(textOf(entry!)).toContain(`${copy[`${key}Question`]} ${copy[`${key}Text`]}`);
+    });
+    expect(method).not.toMatch(/\b(tally|swipe|method__foot|data-steps)\b|role="region"/);
+  });
+
+  it("uses a vertical track, not a sideways carousel or sticky stack", () => {
+    expect(css).not.toMatch(/scroll-snap-type:\s*x|scroll-timeline:\s*--steps/);
     expect(rules.some((r) => r.selectors.some((s) => /^\.(tally|swipe)\b/.test(s)))).toBe(false);
+    expect(css).toContain(".track{position:relative}");
+    const thread = rules.find((r) => r.selectors.includes(".thread") && !r.at);
+    expect(thread?.body).toContain("transform-origin:top");
+    expect(thread?.body).toContain("scale:1 0");
+    expect(css).toContain("animation-range:entry cover 62%");
   });
 
-  it("makes each card a mica sheet that sticks under the header only once the script has placed it, and only with motion allowed", () => {
-    const html = read("es");
-    const card = method(html).match(/<li\b[^>]*\bclass="[^"]*\bstage\b[^"]*"/)?.[0] ?? "";
-    expect(card).toMatch(/\bplate\b/);
-    const sticky = rules.filter((r) => r.selectors.some((s) => /\.stage$/.test(s)) && /position:\s*sticky/.test(r.body));
-    expect(sticky.length).toBeGreaterThan(0);
-    for (const rule of sticky) {
-      expect(rule.at).toMatch(noPreference);
-      for (const s of rule.selectors) expect(s).toMatch(/\[data-cards\]\[data-on\]|\.stack\[data-on\]/);
-    }
+  it("keeps a visible focus ring and highlights the open step even without animation", () => {
+    expect(css).toContain(".track summary:focus-visible{outline-color:var(--straw)");
+    expect(css).toContain(".track summary{min-height:44px");
+    expect(css).toContain("details[open] .number{background:var(--straw);color:var(--ink)");
+    const reveal = rules.find((r) => r.selectors.includes(".track details[open] p"));
+    expect(reveal?.at).toMatch(noPreference);
+    expect(reveal?.body).toContain("animation:open-note");
+    expect(frames.get("open-note")).toContain("translate:0 7px");
   });
 
-  it("scales the covered cards down with the scroll where supported, from their top edge", () => {
-    const scaled = rules.filter((r) => r.selectors.some((s) => /\.stage$/.test(s)) && /animation-timeline:\s*--[\w-]+/.test(r.body));
-    expect(scaled.length).toBeGreaterThan(0);
-    for (const rule of scaled) {
-      expect(rule.at).toMatch(supportsTimeline);
-      expect(rule.at).toMatch(noPreference);
-      expect(rule.body).toMatch(/animation-range:[^;]*exit-crossing/);
-    }
-    const name = scaled.map((r) => r.body.match(/animation(?:-name)?:\s*([\w-]+)/)?.[1]).find(Boolean) ?? "";
-    expect(frames.get(name) ?? "").toMatch(/scale:/);
-    expect(rules.some((r) => r.selectors.some((s) => /\.stage$/.test(s)) && /transform-origin:\s*50% 0/.test(r.body))).toBe(true);
-  });
-
-  it("ships the placing script as its own file, which offsets each card and lifts tall ones by their bottom", () => {
-    const html = read("es");
-    const src = html.match(/<script\b[^>]*\bsrc="\/_astro\/(stack[^"]*\.js)"/)?.[1];
+  it("enhances native toggles and restores the selected step across languages only on Valle", () => {
+    const src = html.match(/<script type="module" src="(\/_astro\/[\w.-]+\.js)"/)?.[1];
     expect(src).toBeDefined();
-    const code = readFileSync(join(assets, src!), "utf8");
-    expect(code).toMatch(/data-cards/);
-    expect(code).toMatch(/innerHeight/);
-    expect(code).toMatch(/dataset\.on|setAttribute\(["']data-on/);
-    // Not on the case pages, which have no method.
-    expect(read("es/casos/automatizacion")).not.toMatch(/\/_astro\/stack[^"]*\.js/);
+    expect(code).toMatch(/\.track details.*\.open=\w+===\w+\.method/);
+    expect(code).toMatch(/method:\w+\.findIndex\(\w+=>\w+\.open\)/);
+    expect(code).toMatch(/\.track.\)\.addEventListener\(.toggle.,\w+=>\{\w+\.target\.open&&[^;]*\.number[^;]*scale:1\.12/);
+    for (const { path } of cases) expect(read(path)).not.toContain(src);
   });
+});
 
-  it.each(pages)("/%s/: keeps the inline JS under Vite's 4,096 B threshold", (path) => {
+describe("script budget", () => {
+  it.each([...langs, ...cases.map(({ path }) => path)])("%s: keeps the inline JS under Vite's 4,096 B threshold", (path) => {
     const inline = [...read(path).matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((m) => !/\ssrc=/.test(m[1]!));
     expect(inline.reduce((sum, m) => sum + Buffer.byteLength(m[2]!), 0)).toBeLessThanOrEqual(4096);
   });

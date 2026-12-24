@@ -1,22 +1,25 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// T21, S12 (L100-L101): the header becomes floating glass pills ("Mist"): the wordmark, the section links
-// with ES · EN, and the green action, on a transparent bar. A chip follows the section in view (set by
-// script only) and the bar slides away while reading down, never under reduced motion.
+import { caseHref } from "../../src/i18n/cases";
+import { languages, type Lang } from "../../src/i18n/ui";
+import { valle } from "../../src/i18n/valle";
+
+const langs = Object.keys(languages) as Lang[];
+const cases = langs.flatMap((lang) =>
+  (["automation", "club-padel"] as const).map((key) => ({ lang, path: caseHref(key, lang) })),
+);
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
-const pages = ["es", "en", "es/casos/automatizacion", "en/cases/automation", "es/casos/club-de-padel", "en/cases/padel-club"];
+const pages = [...langs, ...cases.map(({ path }) => path)];
 const assets = join(dist, "_astro");
-
-const shippedCss = () => {
-  const files = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(join(assets, file), "utf8"));
-  const inline = pages.flatMap((path) => [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!));
+const shippedCss = (html: string) => {
+  const files = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="(\/_astro\/[\w.-]+\.css)"/g)]
+    .map((m) => readFileSync(join(dist, m[1]!), "utf8"));
+  const inline = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!);
   return [...files, ...inline].join("\n");
 };
 const unscoped = (s: string) => s.replace(/\[data-astro-cid-[\w-]+\]/g, "").trim();
@@ -42,19 +45,21 @@ const leafRules = (css: string) => {
   }
   return out;
 };
-const rules = leafRules(shippedCss());
-const body = (selector: string, at?: RegExp) =>
-  rules
+const styles = (path: string) => {
+  const rules = leafRules(shippedCss(read(path)));
+  return (selector: string, at?: RegExp) => rules
     .filter((r) => r.selector.split(",").map((s) => s.trim()).includes(selector) && (at ? at.test(r.at) : !r.at))
     .map((r) => r.body)
     .join(";");
+};
 const reduce = /prefers-reduced-motion:\s*reduce/;
 const phone = /max-width:\s*720px|width\s*<=\s*720px/;
 const header = (html: string) => html.slice(html.indexOf('<header class="site"'), html.indexOf("</header>"));
 const scripts = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].map((m) => ({ attrs: m[1]!, code: m[2]! }));
 
-describe("the header's three pills", () => {
-  it.each(pages)("/%s/: the wordmark, the links with ES · EN, then the action, in that order", (path) => {
+describe.each(cases)("Base header $path", ({ path }) => {
+  const body = styles(path);
+  it("the wordmark, the links with ES · EN, then the action, in that order", () => {
     const bar = header(read(path));
     const mark = bar.indexOf('<a class="wordmark"');
     const group = bar.indexOf('<div class="top__nav"');
@@ -113,10 +118,8 @@ describe("the header's three pills", () => {
     expect(body("nav", phone)).toMatch(/display:\s*none/);
     expect(body(".top__nav", phone)).not.toMatch(/display:\s*none/);
   });
-});
 
-describe("scrollspy", () => {
-  it.each(pages)("/%s/: ships no active link in the HTML; the chip is decorative and empty", (path) => {
+  it("ships no active link in the HTML; the chip is decorative and empty", () => {
     const bar = header(read(path));
     const nav = bar.slice(bar.indexOf("<nav"), bar.indexOf("</nav>"));
     expect(nav).not.toMatch(/aria-current/);
@@ -142,13 +145,13 @@ describe("scrollspy", () => {
 });
 
 describe("the header's script", () => {
-  it.each(pages)("/%s/: keeps the inline JS under Vite's 4,096 B threshold", (path) => {
+  it.each(pages)("%s: keeps the inline JS under Vite's 4,096 B threshold", (path) => {
     const inline = scripts(read(path)).filter((s) => !/\ssrc=/.test(s.attrs));
     const bytes = inline.reduce((sum, s) => sum + Buffer.byteLength(s.code), 0);
     expect(bytes).toBeLessThanOrEqual(4096);
   });
 
-  it.each(pages)("/%s/: ships the scrollspy and the hide-on-scroll, marking the link with aria-current", (path) => {
+  it.each(pages)("%s: ships the navigation behavior for this layout", (path) => {
     const html = read(path);
     const external = scripts(html)
       .map((s) => s.attrs.match(/\ssrc="\/_astro\/([^"]+\.js)"/)?.[1])
@@ -156,9 +159,59 @@ describe("the header's script", () => {
       .map((file) => readFileSync(join(assets, file), "utf8"));
     const code = [...scripts(html).map((s) => s.code), ...external].join("\n");
     expect(code).toMatch(/IntersectionObserver/);
+    if (path === "es" || path === "en") {
+      expect(code).toContain(".languages");
+      expect(code).toContain("a[hreflang]");
+      expect(code).toMatch(/defaultPrevented.*ctrlKey.*metaKey.*altKey.*shiftKey/);
+      expect(code).toContain("sessionStorage.removeItem");
+      expect(code).toContain("sessionStorage.setItem");
+      expect(code).toMatch(/locale===document.documentElement.lang.*expires>Date.now\(\)/);
+      expect(code).not.toMatch(/localStorage|data-hidden/);
+      return;
+    }
     expect(code).toMatch(/aria-current/);
     expect(code).toMatch(/data-hidden/);
     expect(code).toMatch(/prefers-reduced-motion/);
     expect(code).toMatch(/focusin/);
+  });
+});
+
+describe.each(langs)("Valle header /%s/", (lang) => {
+  const html = read(lang);
+  const bar = html.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1] ?? "";
+  const copy = valle[lang];
+  const body = styles(lang);
+
+  it("links the signature home, then the three sections, then the language switch", () => {
+    expect(bar).toContain(`<a href="#top" aria-label="${copy.home}"><svg class="signature"`);
+    const nav = bar.match(/<nav[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
+    expect(bar).toContain(`<nav aria-label="${copy.sections}">`);
+    expect(bar.indexOf("<nav")).toBeGreaterThan(bar.indexOf("signature"));
+    expect(bar.indexOf('class="languages"')).toBeGreaterThan(bar.indexOf("</nav>"));
+    expect([...nav.matchAll(/<a href="#([^"]+)">([^<]*)/g)].map((m) => [m[1], m[2]!.trim()])).toEqual([
+      ["cases", copy.projects], ["method", copy.method], ["contact", copy.contact],
+    ]);
+    for (const id of ["top", "cases", "method", "contact"]) expect(html).toContain(`id="${id}"`);
+  });
+
+  it("marks only the current locale and hides the decorative arrow from screen readers", () => {
+    expect(bar).toContain('<span aria-hidden="true">↘</span>');
+    expect(bar).toContain(`role="group" aria-label="${copy.language}"`);
+    expect(bar.match(/aria-current=/g)).toHaveLength(1);
+    for (const l of langs) {
+      const current = l === lang ? ' aria-current="page"' : "";
+      expect(bar).toContain(`<a href="/${l}/" lang="${l}" hreflang="${l}" aria-label="${languages[l]}"${current}>${l.toUpperCase()}</a>`);
+    }
+    expect(body(".languages a[aria-current=page]")).toContain("background:var(--straw);color:var(--ink)");
+    expect(body(".languages a:focus-visible")).toContain("outline-color:var(--plate)");
+  });
+
+  it("keeps 44px targets, dropping projects then method but not contact or languages on small screens", () => {
+    for (const target of ["nav a", ".languages a"]) expect(body(target)).toContain("min-height:44px");
+    expect(body("nav a:first-child", phone)).toContain("display:none");
+    expect(body("nav a:nth-child(2)", /535px/)).toContain("display:none");
+    for (const target of ["nav", "nav a", "nav a:last-child", ".languages", ".languages a"]) {
+      expect(body(target, /@media/)).not.toContain("display:none");
+    }
   });
 });

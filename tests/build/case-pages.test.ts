@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// T4 (S5, S9): one page per case and language, each the counterpart of the other, linked from the home.
+import { caseHref } from "../../src/i18n/cases";
+import { languages, type Lang } from "../../src/i18n/ui";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const content = fileURLToPath(new URL("../../src/content/case-studies/", import.meta.url));
@@ -14,14 +15,16 @@ const cases = [
   { key: "automation", es: "/es/casos/automatizacion/", en: "/en/cases/automation/" },
   { key: "club-padel", es: "/es/casos/club-de-padel/", en: "/en/cases/padel-club/" },
 ] as const;
-const langs = ["es", "en"] as const;
-const pages = cases.flatMap((c) => langs.map((lang) => ({ ...c, lang, path: c[lang], other: c[lang === "es" ? "en" : "es"] })));
+const langs = Object.keys(languages) as Lang[];
+const pages = cases.flatMap((c) => langs.map((lang) => ({
+  lang, path: caseHref(c.key, lang), other: caseHref(c.key, lang === "es" ? "en" : "es"),
+})));
 
 const htmlFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? htmlFiles(join(dir, entry.name)) : entry.name.endsWith(".html") ? [join(dir, entry.name)] : [],
   );
-const inlineScripts = (html: string) => [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[0]);
+const scripts = (html: string) => [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[0]);
 
 describe.each(pages)("case page $path", ({ lang, path, other }) => {
   it("is built", () => {
@@ -71,6 +74,10 @@ describe.each(pages)("case page $path", ({ lang, path, other }) => {
     const html = read(path);
     const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
     const anchors = [...html.matchAll(/\shref="#([^"]+)"/g)].map((m) => m[1]);
+    for (const id of ["automation", "method", "offer"]) {
+      expect(html).toContain(`href="/${lang}/#${id}"`);
+      expect(read(lang)).toContain(`id="${id}"`);
+    }
     expect(anchors.filter((id) => !ids.has(id))).toEqual([]);
   });
 
@@ -80,10 +87,20 @@ describe.each(pages)("case page $path", ({ lang, path, other }) => {
     expect(imgs.filter((tag) => !/\salt(="[^"]*")?(?=[\s>])/.test(tag))).toEqual([]);
   });
 
-  // No JS of its own: whatever script the page ships, the home ships too.
-  it("ships no script beyond the home's", () => {
-    const home = new Set(inlineScripts(read(`/${lang}/`)));
-    expect(inlineScripts(read(path)).filter((script) => !home.has(script))).toEqual([]);
+  it("ships only the shared Base bootstrap, motion module and local header", () => {
+    const tags = scripts(read(path));
+    expect(tags).toHaveLength(3);
+    expect(tags[0]).toBe('<script>document.documentElement.classList.add("js");</script>');
+    expect(tags[1]).toMatch(/^<script type="module">/);
+    for (const hook of ["data-cable", "data-feed", "data-reveal", "prefers-reduced-motion", "clipboard"]) {
+      expect(tags[1]).toContain(hook);
+    }
+    const src = tags[2]!.match(/^<script type="module" src="(\/_astro\/header\.[\w-]+\.js)"><\/script>$/)?.[1];
+    expect(src).toBeDefined();
+    const code = tags[1] + readFileSync(join(dist, src!), "utf8");
+    expect(code).toContain("aria-current");
+    expect(code).not.toMatch(/\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|localStorage|sessionStorage|Audio)\b/);
+    for (const page of pages) expect(scripts(read(page.path))).toEqual(tags);
   });
 });
 
