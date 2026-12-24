@@ -3,26 +3,28 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// L49: the typography of artboard 02 on the whole site: a serif for headings, a sans for text, a mono for
-// real data. S12 (T20) moves the sans to the self-hosted Albert Sans (tests/build/glass.test.ts pins its
-// files and preload); the serif and the mono stay system faces. L111 narrows the serif to the hero's
-// promise, the italic captions and the wordmark (tests/build/type-voices.test.ts); headings use the sans.
+import { caseHref } from "../../src/i18n/cases";
+import { languages, type Lang } from "../../src/i18n/ui";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
-const page = (lang: string) => readFileSync(join(dist, lang, "index.html"), "utf8");
+const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
+const langs = Object.keys(languages) as Lang[];
+const cases = langs.flatMap((lang) => [caseHref("automation", lang), caseHref("club-padel", lang)]);
+const pages = [...langs, ...cases];
+
+const shippedCss = (path: string) =>
+  [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>|<link\b(?=[^>]*rel="stylesheet")[^>]*href="([^"]+)"[^>]*>/g)]
+    .map(([, inline, href]) => {
+      if (inline !== undefined) return inline;
+      if (!href?.startsWith("/_astro/")) throw new Error(`Unexpected stylesheet: ${href}`);
+      return readFileSync(join(dist, href), "utf8");
+    })
+    .join("\n");
 
 const files = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)],
   );
-
-const shippedCss = (lang: string) => {
-  const sheets = files(join(dist, "_astro"))
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(file, "utf8"));
-  const inline = [...page(lang).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!);
-  return [...sheets, ...inline].join("\n");
-};
 
 const leafRules = (css: string) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
 const rule = (css: string, selector: string) =>
@@ -31,33 +33,53 @@ const rule = (css: string, selector: string) =>
     .map((r) => r.body)
     .join(";");
 
-describe.each(["es", "en"])("typography (%s)", (lang) => {
+describe.each(pages)("typography (%s)", (path) => {
   it("declares the stacks: system serif, Albert Sans over the system sans, system mono", () => {
-    const root = rule(shippedCss(lang), ":root");
+    const root = rule(shippedCss(path), ":root");
     expect(root).toMatch(/--serif:\s*Georgia,/);
     expect(root).toMatch(/--sans:\s*"?Albert Sans"?,[^;]*system-ui,/);
     expect(root).toMatch(/--mono:\s*ui-monospace,/);
   });
 
-  it("ships no Barlow and downloads only the sans: no serif or mono web font", () => {
-    const html = page(lang);
-    const css = shippedCss(lang);
+  it("downloads no fonts on Valle and only local Albert Sans on cases", () => {
+    const html = read(path);
+    const css = shippedCss(path);
     expect(`${html}\n${css}`).not.toMatch(/barlow/i);
     const families = [...css.matchAll(/@font-face\s*\{[^}]*font-family:\s*([^;}]+)/g)].map((m) => m[1]!.replace(/["']/g, "").trim());
+    const preloads = html.match(/<link\b[^>]*\bas=["']?font\b[^>]*>/g) ?? [];
+    expect(html.match(/<link[^>]+href="(?:https?:)?\/\/[^"]+"[^>]*rel="stylesheet"/g)).toBeNull();
+    if (!cases.includes(path)) {
+      expect(families).toEqual([]);
+      expect(preloads).toHaveLength(0);
+      return;
+    }
     expect(new Set(families)).toEqual(new Set(["Albert Sans", "Albert Sans Fallback"]));
-    expect([...html.matchAll(/<link\b[^>]*\bas=["']?font\b[^>]*>/g)].length).toBe(1);
+    for (const weight of [400, 600]) {
+      const src = css.match(new RegExp("url\\((/_astro/albert-sans-latin-" + weight + "-normal\\.[\\w-]+\\.woff2)\\)"))?.[1];
+      expect(src).toBeDefined();
+      if (weight === 400) expect(preloads).toEqual([expect.stringContaining('href="' + src + '"')]);
+    }
   });
 
-  // L75 (atlas): no tracked mono labels are left; the mono sets real data only, the feed's timestamps.
-  it("maps the roles: serif display, sans headings and text, mono only for timestamps, no uppercase labels", () => {
-    const css = shippedCss(lang);
+  it("reserves mono and uppercase for layout-specific labels and data", () => {
+    const css = shippedCss(path);
     expect(rule(css, "body")).toMatch(/var\(--sans\)/);
+    const using = (pattern: RegExp) => new Set(leafRules(css)
+      .filter((r) => pattern.test(r.body))
+      .flatMap((r) => r.selector.split(",").map((s) => s.trim().replace(/\[data-astro-cid-[\w-]+\]/g, ""))));
+    if (!cases.includes(path)) {
+      expect(rule(css, "h1")).toContain("var(--serif)");
+      expect(rule(css, ".book h2")).toContain("var(--serif)");
+      expect(using(/var\(--mono\)/)).toEqual(new Set([
+        ".eyebrow", ".clock", ".languages", ".cover small", ".notes button span", ".number", ".label",
+      ]));
+      expect(using(/text-transform:\s*uppercase/)).toEqual(new Set([".eyebrow", ".label"]));
+      return;
+    }
     expect(rule(css, ".display")).toMatch(/var\(--serif\)/);
     expect(rule(css, ".head")).toMatch(/var\(--sans\)/);
-    const mono = leafRules(css).filter((r) => r.selector !== ":root" && /var\(--mono\)/.test(r.body));
-    expect(mono.length).toBeGreaterThan(0);
-    expect(mono.filter((r) => !/\.feed__time\b/.test(r.selector)).map((r) => r.selector)).toEqual([]);
-    expect(leafRules(css).filter((r) => /text-transform:\s*uppercase/.test(r.body)).map((r) => r.selector)).toEqual([]);
+    expect(using(/var\(--mono\)/)).toEqual(new Set([".feed__time"]));
+    expect(using(/text-transform:\s*uppercase/)).toEqual(new Set());
   });
 });
 

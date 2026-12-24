@@ -3,28 +3,32 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// L111: the serif read heavy and "old". Two voices now: the atlas serif only for the hero's promise, the
-// italic captions and the wordmark; Albert Sans (the two weights already shipped) for every heading,
-// title, footer line and contact row. No new font files.
+import { caseHref } from "../../src/i18n/cases";
+import { languages, type Lang } from "../../src/i18n/ui";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
-const pages = ["es", "en", "es/casos/automatizacion", "en/cases/automation", "es/casos/club-de-padel", "en/cases/padel-club"];
+const langs = Object.keys(languages) as Lang[];
+const cases = langs.flatMap((lang) => [caseHref("automation", lang), caseHref("club-padel", lang)]);
+const pages = [...langs, ...cases];
+
+const shippedCss = (path: string) =>
+  [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>|<link\b(?=[^>]*rel="stylesheet")[^>]*href="([^"]+)"[^>]*>/g)]
+    .map(([, inline, href]) => {
+      if (inline !== undefined) return inline;
+      if (!href?.startsWith("/_astro/")) throw new Error(`Unexpected stylesheet: ${href}`);
+      return readFileSync(join(dist, href), "utf8");
+    })
+    .join("\n");
 
 const files = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : [join(dir, entry.name)]));
 
-const css = [
-  ...files(join(dist, "_astro"))
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(file, "utf8")),
-  ...pages.flatMap((path) => [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!)),
-].join("\n");
-
 const unscoped = (s: string) => s.replace(/\[data-astro-cid-[\w-]+\]/g, "").trim();
 // Innermost rules (at-rules around them ignored; keyframes skipped).
-const rules: { selector: string; body: string }[] = [];
-{
+const styles = (path: string) => {
+  const css = shippedCss(path);
+  const rules: { selector: string; body: string }[] = [];
   const stack: string[] = [];
   let start = 0;
   for (let i = 0; i < css.length; i++) {
@@ -43,19 +47,55 @@ const rules: { selector: string; body: string }[] = [];
       start = i + 1;
     }
   }
-}
-const selectors = (r: { selector: string }) => r.selector.split(",").map((s) => s.trim());
-const body = (selector: string) =>
-  rules
-    .filter((r) => selectors(r).includes(selector))
-    .map((r) => r.body)
-    .join(";");
-const prop = (block: string, name: string) => [...block.matchAll(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`, "g"))].pop()?.[1]?.trim();
+  const selectors = (r: { selector: string }) => r.selector.split(",").map((s) => s.trim());
+  const body = (selector: string) =>
+    rules
+      .filter((r) => selectors(r).includes(selector))
+      .map((r) => r.body)
+      .join(";");
+  const prop = (block: string, name: string) => [...block.matchAll(new RegExp(`(?:^|;)\\s*${name}:\\s*([^;]+)`, "g"))].pop()?.[1]?.trim();
+  return { body, prop, rules, selectors };
+};
 
-describe("the serif keeps three jobs", () => {
-  it("sets the hero's promise, the captions and the wordmark in the serif", () => {
+it.each(pages)("%s: draws no plan label in Georgia", (path) => {
+  expect(read(path)).not.toMatch(/font-family="[^"]*Georgia/);
+});
+
+describe.each(langs)("Valle type voices (%s)", (lang) => {
+  const { body, rules, prop, selectors } = styles(lang);
+
+  it("sets the two-line promise, chapter titles, invitation and signature in the serif", () => {
+    expect(read(lang).match(/<h1>.*?<\/h1>/)?.[0]).toMatch(/<h1>[^<]+<br><em>[^<]+<\/em><\/h1>/);
+    expect(body("h1")).toContain("font:400 var(--fs-display)/.98 var(--serif)");
+    expect(prop(body("h1"), "letter-spacing")).toBe("-.052em");
+    expect(body(".book h2")).toMatch(/font:400 [^;]+\/1\.04 var\(--serif\)/);
+    expect(prop(body(".book h2"), "letter-spacing")).toBe("-.04em");
+    expect(prop(body(".sentence"), "font-family")).toBe("var(--serif)");
+    expect(body("footer b")).toContain("font:italic var(--fs-sub)/1.2 var(--serif)");
+    expect(rules.filter((r) => r.body.includes("var(--serif)")).flatMap(selectors).sort())
+      .toEqual([".book h2", ".sentence", "footer b", "h1"]);
+  });
+
+  it.each([".sheet", ".cover", ".folder-label", ".track summary", ".sentence select"])(
+    "sets %s in semibold sans", (selector) => {
+      expect(body(selector)).toMatch(/font:600 [^;]*var\(--sans\)/);
+      expect(body(selector)).not.toContain("var(--serif)");
+    },
+  );
+
+  it("keeps inherited sans actions, contact and note titles in semibold", () => {
+    expect(body("body")).toContain("var(--sans)");
+    for (const selector of [".actions", ".direct a", ".notes button", ".book .action", ".file a"]) {
+      expect(prop(body(selector), "font-weight"), selector).toBe("600");
+      expect(body(selector)).not.toContain("var(--serif)");
+    }
+  });
+});
+
+describe.each(cases)("case type voices (%s)", (path) => {
+  const { body, rules, prop, selectors } = styles(path);
+  it("reserves the display, captions and wordmarks for the serif", () => {
     for (const selector of [".display", ".caption", ".wordmark", ".foot__logo"]) expect(body(selector), selector).toMatch(/var\(--serif\)/);
-    for (const lang of ["es", "en"]) expect(read(lang)).toMatch(/<h1 class="hero__statement display"/);
   });
 
   it("uses the serif nowhere else but in italic captions", () => {
@@ -67,12 +107,6 @@ describe("the serif keeps three jobs", () => {
     expect(stray).toEqual([]);
   });
 
-  it.each(pages)("/%s/: draws no plan label in Georgia", (path) => {
-    expect(read(path)).not.toMatch(/font-family="[^"]*Georgia/);
-  });
-});
-
-describe("the sans takes the headings and titles", () => {
   it("sets the section headings and the chapters in the sans, tracked in", () => {
     const head = body(".head");
     expect(head).toMatch(/var\(--sans\)/);
@@ -87,20 +121,19 @@ describe("the sans takes the headings and titles", () => {
 
   it("sets the case pages' h1 in the sans", () => {
     expect(body(".top__title")).toMatch(/var\(--sans\)/);
-    for (const path of pages.slice(2)) expect(read(path)).toMatch(/<h1\b[^>]*class="[^"]*\btop__title\b/);
+    expect(read(path)).toMatch(/<h1\b[^>]*class="[^"]*\btop__title\b/);
   });
 
   it.each([
-    ".specimen",
-    ".row a",
-    ".entry__title",
-    ".stage__line",
-    ".art__title",
-    ".adr__title",
-    ".plan__title",
+    ".btn",
+    "nav a",
+    ".langs a",
+    ".flow__label",
+    ".flow__fail",
+    ".flow__north",
+    ".pmap__node",
+    ".scale__dot",
     ".plot__name",
-    ".facts__title",
-    ".register__when",
     ".sheet__title",
     ".record__decision",
     ".gloss dt",
@@ -117,7 +150,7 @@ describe("the sans takes the headings and titles", () => {
   });
 
   it("sets the titles at or under the sub size in the bolder weight", () => {
-    for (const selector of [".entry__title", ".stage__line", ".art__title", ".plot__name", ".sheet__title", ".foot__title"]) {
+    for (const selector of [".plot__name", ".sheet__title", ".foot__title", ".record__decision", ".day__n", ".wf__open"]) {
       expect(body(selector), selector).toMatch(/\b600\b/);
     }
   });

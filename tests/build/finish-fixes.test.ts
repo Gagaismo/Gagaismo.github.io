@@ -1,26 +1,26 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// T14, the impeccable finish review's fix list (L81, F2-F8) and the T4 honesty fix (F9): drawn icons
-// instead of text glyphs, clear space between each cable station and its heading, a clean peek in the
-// method's carousel (F4, removed in T22 with the carousel: tests/build/scroll-motion.test.ts), the hero plate raised on tablets and phones, the real graph at full width with the
-// normal gap after it, larger method sheets, and the padel plan stating only confirmed facts.
+import { caseHref } from "../../src/i18n/cases";
+import { languages, type Lang } from "../../src/i18n/ui";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
-const langs = ["es", "en"] as const;
-const pages = ["es", "en", "es/casos/automatizacion", "en/cases/automation", "es/casos/club-de-padel", "en/cases/padel-club"];
+const langs = Object.keys(languages) as Lang[];
+const cases = langs.flatMap((lang) => [caseHref("automation", lang), caseHref("club-padel", lang)]);
+const pages = [...langs, ...cases];
 
-const shippedCss = () => {
-  const assets = join(dist, "_astro");
-  const files = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(join(assets, file), "utf8"));
-  const inline = pages.flatMap((path) => [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!));
-  return [...files, ...inline].join("\n");
-};
+const shippedCss = (path: string) =>
+  [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>|<link\b(?=[^>]*rel="stylesheet")[^>]*href="([^"]+)"[^>]*>/g)]
+    .map(([, inline, href]) => {
+      if (inline !== undefined) return inline;
+      if (!href?.startsWith("/_astro/")) throw new Error(`Unexpected stylesheet: ${href}`);
+      return readFileSync(join(dist, href), "utf8");
+    })
+    .join("\n");
+
 const unscoped = (s: string) => s.replace(/\[data-astro-cid-[\w-]+\]/g, "").trim();
 // Innermost rules with the at-rules around them; selectors without Astro's scope attribute.
 const leafRules = (css: string) => {
@@ -45,14 +45,14 @@ const leafRules = (css: string) => {
   }
   return out;
 };
-const css = shippedCss();
-const rules = leafRules(css);
-/** Bodies of the rules whose selector list has exactly `selector`, under an at-rule matching `at` (none if omitted). */
-const body = (selector: string, at?: RegExp) =>
-  rules
-    .filter((r) => r.selector.split(",").map((s) => s.trim()).includes(selector) && (at ? at.test(r.at) : !r.at))
-    .map((r) => r.body)
-    .join(";");
+const styles = (path: string) => {
+  const rules = leafRules(shippedCss(path));
+  return (selector: string, at?: RegExp) =>
+    rules
+      .filter((r) => r.selector.split(",").map((s) => s.trim()).includes(selector) && (at ? at.test(r.at) : !r.at))
+      .map((r) => r.body)
+      .join(";");
+};
 const text = (html: string) =>
   html
     .replace(/<(script|style)\b[\s\S]*?<\/\1>/g, " ")
@@ -71,13 +71,88 @@ describe("F2: icons are drawn, not typed", () => {
     expect(text(html).split(" ").filter((word) => /^[+−→←›»✕×✓]$/.test(word)), path).toEqual([]);
   });
 
-  it("puts no glyph in generated content", () => {
-    expect(css).not.toMatch(/content:\s*["'](\+|−|→|←|\\2212|\\2192|\\2b)["']/i);
+  it.each(pages)("%s: puts no icon glyph in generated content", (path) => {
+    const icons = leafRules(shippedCss(path)).filter((r) =>
+      /(?:^|;)content:\s*["'](?:[+−→←›»✕×✓↑↓↘]|\\0*(?:2212|219[0-3]|2b))["']/i.test(r.body));
+    expect(icons.map((r) => r.selector)).toEqual([]);
+  });
+});
+
+describe.each(langs)("Valle finish (%s)", (lang) => {
+  const html = read(lang);
+  const body = styles(lang);
+  const tablet = /max-width:\s*1000px|width\s*<=\s*1000px/;
+  const phone = /max-width:\s*720px|width\s*<=\s*720px/;
+
+  it("draws the five method disclosures without text glyphs and collapses the vertical stroke when open", () => {
+    expect(html.match(/<summary><span class="number">0[1-5]<\/span>[^<]+<span class="toggle"><\/span><\/summary>/g)).toHaveLength(5);
+    for (const selector of [".toggle", ".folder-toggle:before"]) {
+      expect(body(selector)).toContain("linear-gradient(currentColor,currentColor) 50%/100% 2px no-repeat");
+      expect(body(selector)).toContain("linear-gradient(currentColor,currentColor) 50%/2px 100% no-repeat");
+    }
+    expect(body("details[open] .toggle")).toContain("background-size:100% 2px,0 0");
   });
 
-  // T22: the method's swipe hint and its arrow left with the carousel.
-  it.each(langs)("/%s/: the graph's disclosure carries an inline SVG hidden from assistive tech", (lang) => {
-    const html = read(lang);
+  it("centres the thread on the numbered stations and leaves a full rem before each heading", () => {
+    expect(html.match(/<span class="number">\d+<\/span>/g)?.map(text).map((s) => s.trim()))
+      .toEqual(["01", "02", "03", "04", "05"]);
+    expect(body(".number")).toContain("flex:0 0 2.5rem");
+    expect(body(".thread")).toContain("left:1.25rem");
+    expect(body(".track summary")).toContain("display:flex");
+    expect(body(".track summary")).toContain("gap:1rem");
+    expect(body(".track p")).toContain("margin:.25rem 0 1rem 3.5rem");
+  });
+
+  it("fills the tablet scene with the valley and keeps the horizon aligned across skies", () => {
+    expect(body(".scene", tablet)).toContain("min-height:min(100svh,85vw)");
+    expect(body(".valley")).toContain("url(/valle/dusk.webp) 82% 58%/cover no-repeat");
+    for (const layer of [".valley:before", ".valley:after"]) {
+      expect(body(layer)).toContain("background-position:inherit");
+      expect(body(layer)).toContain("background-size:cover");
+    }
+  });
+
+  it("limits the glass to the day controls and offers an opaque reduced-transparency surface", () => {
+    expect(body(".day-controls")).toContain("align-self:flex-start");
+    expect(body(".actions")).not.toContain("backdrop-filter");
+    for (const selector of [".clock", "#motion-toggle"]) {
+      expect(body(selector)).toContain("backdrop-filter:var(--glass-blur)");
+      expect(body(selector, /prefers-reduced-transparency:reduce/)).toContain("backdrop-filter:none");
+    }
+    expect(body("#motion-toggle", /prefers-reduced-motion:reduce/)).toContain("display:none");
+  });
+
+  it("leaves room for the valley below the action even on short phones", () => {
+    expect(body(".valley", phone)).toContain("height:clamp(26rem,58svh,34rem)");
+    expect(body(".valley", phone)).toContain("inset:auto 0 0");
+    expect(body("article", phone)).toContain("clamp(15rem,32svh,19rem)");
+    expect(body("article", /height<=680px/)).toContain("padding-block:1.18rem 12rem");
+  });
+
+  it("keeps explanatory copy at body size, with readable station numbers and lead headings", () => {
+    for (const selector of [".summary p", ".notes p", ".track p"]) {
+      expect(body(selector), selector).toContain("font-size:var(--fs-body)");
+    }
+    expect(body(".number")).toContain("font-size:var(--fs-small)");
+    expect(body(".track summary")).toContain("font-size:var(--fs-lead)");
+    expect(body(".track summary", phone)).toContain("font-size:var(--fs-lead)");
+  });
+
+  it("keeps the six size tokens and the smallest method labels at 14px", () => {
+    const root = body(":root");
+    expect(root.match(/--fs-[a-z]+\s*:/g)).toHaveLength(6);
+    expect(root).toContain("--fs-small:.875rem");
+    expect(root).toContain("--fs-body:1rem");
+    expect(body(".number", phone)).not.toMatch(/font(-size)?:/);
+    expect(body(".label")).toContain("font:var(--fs-small)/1.4 var(--mono)");
+  });
+});
+
+describe.each(langs)("automation graph (%s)", (lang) => {
+  const path = caseHref("automation", lang);
+  const body = styles(path);
+  it("the graph's disclosure carries an inline SVG hidden from assistive tech", () => {
+    const html = read(path);
     const summary = html.match(/<summary class="wf__open[^"]*"[^>]*>([\s\S]*?)<\/summary>/)?.[1] ?? "";
     expect(summary).toMatch(/<svg\b[^>]*class="wf__mark[^"]*"[^>]*aria-hidden="true"|<svg\b[^>]*aria-hidden="true"[^>]*class="wf__mark/);
   });
@@ -91,52 +166,6 @@ describe("F2: icons are drawn, not typed", () => {
     expect(body(".wf__mark")).toMatch(/height:\s*14px/);
     expect(body(".wf[open] .wf__mark-v")).toMatch(/transform:\s*scaleY\(0\)/);
   });
-});
-
-describe("F3: clear space between each cable station and its heading", () => {
-  it.each(langs)("/%s/: every heading that carries a station keeps 12 px or more of paper before its first letter", (lang) => {
-    const ids = [...read(lang).matchAll(/data-cable-at="([\w-]+)"/g)].map((m) => m[1]!).filter((id) => id !== "send");
-    expect(ids.length).toBe(6);
-    const rule = css.match(/:is\(([^)]*#hero-title[^)]*)\)\s*\{([^}]*)\}/);
-    expect(rule, "a padding rule over the stations' headings").not.toBeNull();
-    for (const id of ids) expect(rule![1]).toContain(`#${id}`);
-    // The station is 14 px wide and centred in the inset (S11; the margin before it): its right edge is inset / 2 + 7 px from the
-    // page's edge, the heading's text starts at the inset plus this padding.
-    const pad = rule![2]!.match(/padding-left:\s*max\(0(?:px)?,\s*(\d+)px\s*-\s*var\(--inset\)\s*\/\s*2\)/);
-    expect(pad, "padding-left: max(0px, Npx - var(--inset) / 2)").not.toBeNull();
-    expect(Number(pad![1]) - 7).toBeGreaterThanOrEqual(12);
-  });
-});
-
-describe("F5: the hero plate on tablets and phones", () => {
-  const tablet = /max-width:\s*1199px|width\s*<=\s*1199px/;
-  const phone = /max-width:\s*720px|width\s*<=\s*720px/;
-
-  it("sizes the plate from the hero's height on tablets so the land fills the lower half", () => {
-    expect(body(".hero__art")).toMatch(/container-type:\s*size/);
-    const sw = body(".hero__art", tablet).match(/--sw:\s*max\(100%,\s*1000px,\s*(\d+)cqh\)/);
-    expect(sw).not.toBeNull();
-    // The picture is 4100 x 1758 (T19, same framing as the 1915 x 821 one) and its land starts at 48% of
-    // its height: 2 x the hero's height puts the mountains at the middle of the hero.
-    expect(Number(sw![1])).toBeGreaterThanOrEqual(200);
-  });
-
-  // S12 (T20): the veil became a glass panel; it still covers only the text, as wide as its content.
-  it("glazes only the text: the action's panel is as wide as its content on tablets", () => {
-    expect(body(".hero__act", tablet)).toMatch(/justify-self:\s*start/);
-    expect(body(".hero__lead::before") + body(".hero__lead:before")).toBe("");
-  });
-
-  it("lets the plate show below the action on phones, clear of the text", () => {
-    const pad = body(".hero", phone).match(/padding-bottom:\s*clamp\(([\d.]+)rem/);
-    expect(pad).not.toBeNull();
-    expect(Number(pad![1])).toBeGreaterThanOrEqual(12);
-    const sw = body(".hero__art", phone).match(/--sw:\s*(\d+)px/);
-    expect(Number(sw?.[1] ?? 0)).toBeGreaterThanOrEqual(1000);
-  });
-});
-
-describe("F7: the real graph at full width, then the normal section gap", () => {
   it("lets the graph's plate run the full width of the text", () => {
     const plate = body(".wf__plate");
     expect(plate).not.toMatch(/max-width/);
@@ -149,29 +178,13 @@ describe("F7: the real graph at full width, then the normal section gap", () => 
   });
 
   it("keeps that padding on phones, so the collapsed graph summary never sits on the method heading", () => {
+    expect(body(".sec-pad")).toContain("padding-block:var(--gap-section)");
     expect(body(".flow-sec:has(+#method)")).not.toMatch(/padding-bottom:\s*0\b/);
   });
 });
 
-describe("F8: the method's sheets read at body size", () => {
-  it("sets the sheets' text with --fs-body and their notes with --fs-small", () => {
-    for (const selector of [".survey", ".gloss", ".adr", ".checks"]) expect(body(selector), selector).toMatch(/font-size:\s*var\(--fs-body\)/);
-    for (const selector of [".survey dd", ".gloss dd"]) expect(body(selector), selector).toMatch(/font-size:\s*var\(--fs-small\)/);
-  });
-
-  it("keeps the six size tokens, the smallest 14 px, and the plan's labels at 13 px or more at its narrowest", () => {
-    const root = body(":root");
-    expect(root.match(/--fs-[a-z]+\s*:/g)).toHaveLength(6);
-    expect(root).toMatch(/--fs-small:\s*\.875rem/);
-    // The plan is 260 units wide. On its stacking card (T22) it renders 260 px at most and 228 px at its
-    // narrowest, on a 360 px phone: two 28 px insets, the card's 20 px padding and the sheet's 18 px.
-    // (In the five-column row it was 195 px at 1440.)
-    for (const selector of [".map__nodes", ".map__links"]) {
-      const size = Number(body(selector).match(/(\d+)px/)?.[1] ?? 0);
-      expect((size * (360 - 2 * 28 - 2 * 20 - 2 * 18)) / 260, selector).toBeGreaterThanOrEqual(13);
-    }
-  });
-
+describe.each(cases)("case note contrast (%s)", (path) => {
+  const body = styles(path);
   it("keeps the brick notes AA on the plate paper", () => {
     const hex = (name: string) => body(":root").match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))![1]!;
     const lum = (h: string) => {
@@ -186,13 +199,13 @@ describe("F8: the method's sheets read at body size", () => {
 describe("F9: the padel plan states only confirmed facts", () => {
   const cases = [
     {
-      path: "es/casos/club-de-padel",
+      path: caseHref("club-padel", "es"),
       roles: ["Administrador", "profesor", "encargado de pádel", "encargado de fútbol", "encargado del programa infantil", "personal de limpieza"],
       parts: [/Clases/, /asistencia/, /evaluación técnica del 1 al 10/, /comunicados, incidencias y la lista de limpieza de cada turno/i, /stock bajo/, /pedidos de insumos/, /reservas que se pisen/, /cuota del mes al día o pendiente/],
       caption: "Plano simplificado",
     },
     {
-      path: "en/cases/padel-club",
+      path: caseHref("club-padel", "en"),
       roles: ["Administrator", "coach", "padel manager", "football manager", "kids' programme manager", "cleaning staff"],
       parts: [/Classes/, /attendance/, /technical score from 1 to 10/, /notices, incidents and each shift's cleaning checklist/i, /low-stock/, /supply requests/, /overlapping bookings/, /monthly fee up to date or pending/],
       caption: "Simplified plan",
