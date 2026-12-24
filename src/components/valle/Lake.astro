@@ -1,0 +1,12 @@
+---
+import { type Lang } from "../../i18n/ui";
+import { valle } from "../../i18n/valle";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const copy = valle[lang];
+---
+
+<footer id="lake"><div><b>Lautaro Guebel</b><span>Tucumán, Argentina</span><a href="#top">{copy.back}</a></div><section class="water" aria-label={copy.lake}><div class="ripples" aria-hidden="true"><i style="--x:26%;--y:32%;--offset:.6s"></i><i style="--x:47%;--y:72%;--offset:2.2s"></i><i style="--x:71%;--y:56%;--offset:1.5s"></i></div>
+<svg class="seal" viewBox="0 0 420 112" aria-hidden="true" focusable="false"><g clip-path="url(#horizon)"><use href="#nameplate" fill="var(--green-deep)"/></g></svg>
+<img src="/valle/lake.webp" width="1800" height="771" alt={copy.lakeAlt}></section></footer>

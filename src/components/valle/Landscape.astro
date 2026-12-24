@@ -1,0 +1,103 @@
+---
+import { languages, type Lang } from "../../i18n/ui";
+import { valle } from "../../i18n/valle";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const copy = valle[lang];
+---
+
+<div class="scene" data-sky="sun"><div class="valley" aria-hidden="true"><div class="sky-art" aria-hidden="true">
+  <svg class="flock" viewBox="0 0 96 44" fill="currentColor" shape-rendering="crispEdges">
+    <path d="M4 19h5v1h3v2h2v2h1v-2h2v-2h3v-1h4v2h-4v1h-2v2h-2v2h-3v-2h-2v-2H8v-1H4z"/>
+    <path d="M32 31h4v1h3v2h2v2h1v-2h2v-2h3v-1h4v1h-4v2h-2v2h-2v2h-3v-2h-2v-2h-2v-1h-4z"/>
+    <path d="M62 8h5v2h3v1h3v3h2v1h1v-2h2v-2h2V9h4V8h5v2h-5v2h-3v2h-2v2h-2v2h-4v-2h-2v-2h-2v-2h-3v-2h-4z"/>
+  </svg>
+  <span class="meteor"></span>
+  <span class="firefly" style="left:13%;top:78%;--cycle:4s;--offset:-0.00s"></span>
+  <span class="firefly" style="left:42%;top:85%;--cycle:5s;--offset:-2.36s"></span>
+  <span class="firefly" style="left:71%;top:92%;--cycle:6s;--offset:-0.72s"></span>
+  <span class="firefly" style="left:2%;top:99%;--cycle:7s;--offset:-3.08s"></span>
+  <span class="firefly" style="left:31%;top:84%;--cycle:4s;--offset:-1.44s"></span>
+  <span class="firefly" style="left:60%;top:91%;--cycle:5s;--offset:-3.80s"></span>
+  <span class="firefly" style="left:89%;top:98%;--cycle:6s;--offset:-2.16s"></span>
+  <span class="firefly" style="left:20%;top:83%;--cycle:7s;--offset:-0.52s"></span>
+  <span class="firefly" style="left:49%;top:90%;--cycle:4s;--offset:-2.88s"></span>
+  <span class="firefly" style="left:78%;top:97%;--cycle:5s;--offset:-1.24s"></span>
+  <span class="firefly" style="left:9%;top:82%;--cycle:6s;--offset:-3.60s"></span>
+  <span class="firefly" style="left:38%;top:89%;--cycle:7s;--offset:-1.96s"></span>
+  <span class="firefly" style="left:67%;top:96%;--cycle:4s;--offset:-0.32s"></span>
+</div></div>
+<div class="shade" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<header><a href="#top" aria-label={copy.home}><svg class="signature" viewBox="0 0 420 120" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="dawn" x2="0" y2="1">
+      <stop stop-color="var(--plate)" />
+      <stop offset=".55" stop-color="var(--straw)" />
+      <stop offset="1" stop-color="var(--ochre)" />
+    </linearGradient>
+    <pattern id="screen" width="2" height="2" patternUnits="userSpaceOnUse">
+      <path fill="var(--ink)" d="M0 0h1v1H0z" />
+    </pattern>
+    <clipPath id="horizon">
+      <path d="M0 0H420V31L0 95ZM0 97L420 33V120H0Z" />
+    </clipPath>
+    <g id="nameplate" transform="translate(37 16) skewX(-12)" fill-rule="evenodd">
+      <path d="M0 0H20V64H52V80H0Z" />
+      <path id="letter-a" d="M64 20H104V80H88V74H82V80H64V74H58V26H64ZM76 36V64H86V36Z" />
+      <path d="M112 20H130V64H142V20H160V80H144V74H138V80H118V74H112Z" />
+      <path d="M176 6H194V20H210V36H194V64H210V80H182V74H176V36H166V20H176Z" />
+      <use href="#letter-a" x="160" />
+      <path d="M272 20H288V28H294V20H312V38H296V44H290V80H272Z" />
+      <path d="M324 20H360V26H366V74H360V80H324V74H318V26H324ZM336 36V64H348V36Z" />
+    </g>
+    <path id="spark" d="M-1-6H1V-2H2V-1H6V1H2V2H1V6H-1V2H-2V1H-6V-1H-2V-2H-1Z" />
+  </defs>
+  <g clip-path="url(#horizon)">
+    <use href="#nameplate" y="4" fill="var(--ink)" opacity=".65" />
+    <use href="#nameplate" fill="url(#dawn)" />
+    <use href="#nameplate" fill="url(#screen)" opacity=".32" />
+  </g>
+  <g fill="var(--plate)">
+    <path d="M0 96L420 32 0 96.8Z" />
+    <use href="#spark" style="translate:70px 85px" /><use href="#spark" style="translate:347px 43px" />
+    <use href="#spark" style="translate:262px 16px" /><use href="#spark" style="translate:405px 78px" />
+    <path d="M6 104h3v3H6zM13 101h2v2h-2zM85 97h2v2h-2zM285 68h3v3h-3zM302 60h2v2h-2zM380 45h2v2h-2zM395 40h3v3h-3zM160 14h2v2h-2zM17 60h3v3h-3z" />
+  </g>
+</svg></a>
+<nav aria-label={copy.sections}><a href="#cases">{copy.projects}</a><a href="#method">{copy.method}</a><a href="#contact">{copy.contact} <span aria-hidden="true">↘</span></a></nav>
+<div class="languages" role="group" aria-label={copy.language}>
+  {(Object.keys(languages) as Lang[]).map(locale => (
+    <a href={`/${locale}/`} lang={locale} hreflang={locale} aria-label={languages[locale]}
+       aria-current={locale === lang ? "page" : undefined}>{locale.toUpperCase()}</a>
+  ))}
+</div></header>
+<article id="content">
+<div class="eyebrow"><svg class="star" aria-hidden="true" viewBox="-7 -7 14 14" fill="currentColor"><use href="#spark"/></svg><span>Lautaro Guebel<span class="divider"> · </span><span class="profession">{copy.profession}</span></span></div>
+<h1>{copy.headline}<br><em>{copy.emphasis}</em></h1>
+<p id="offer">{copy.intro}</p>
+<div class="actions"><a class="cta" href="#cases">{copy.viewProjects} <span aria-hidden="true">↓</span></a><a href="#contact">{copy.talk}</a></div>
+</article>
+<div class="day-controls">
+<label class="clock" title={copy.explore}>
+<svg class="hornero" viewBox="0 0 36 32" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+  <path fill="var(--ink)" d="M10 2H19V3H22V5H24V9H25V14H27V17H29V20H33V22H36V25H30V27H26V25H21V27H20V29H22V30H16V29H18V26H14V29H15V30H9V29H12V26H10V25H8V23H6V20H5V16H6V12H1V10H3V9H5V8H6V5H8V3H10Z" />
+  <path fill="var(--brick)" d="M10 3H19V4H22V6H23V10H24V15H26V18H28V21H32V23H35V24H29V26H27V24H20V25H11V24H9V22H7V20H6V16H7V6H9V4H10Z" />
+  <path fill="var(--ochre)" d="M11 3H18V4H21V5H22V8H21V10H18V12H14V15H7V6H9V4H11ZM18 14H22V15H24V17H25V20H22V22H17V20H15V16H18Z" />
+  <path fill="var(--straw)" d="M10 4H17V5H10V6H8V5H10ZM7 8H9V7H16V8H18V9H14V11H7ZM7 13H14V12H19V14H16V16H15V20H17V22H21V24H19V25H11V24H9V22H7V20H6V16H7ZM3 10H7V11H3Z" />
+  <path fill="var(--plate)" d="M7 13H14V14H16V15H14V18H13V21H14V23H10V22H8V20H6V17H7ZM10 7H15V8H10ZM18 15H22V16H18Z" />
+  <path fill="var(--ink)" d="M10 8H14V12H10ZM20 20H24V19H26V21H28V23H25V22H20Z" />
+  <path fill="var(--plate)" d="M10 8H12V10H10Z" />
+  <path fill="var(--straw)" d="M17 17H20V18H17ZM21 18H23V19H21ZM25 21H27V22H25ZM10 29H13V30H10ZM17 29H20V30H17Z" />
+</svg>
+  <svg class="weather" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" shape-rendering="crispEdges">
+    <path class="sun" d="M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2zM6 4h4v1h1v1h1v4h-1v1h-1v1H6v-1H5v-1H4V6h1V5h1Z"/>
+    <path class="moon" d="M6 1h3v1H7v2H6v4h1v2h2v1h4v-1h2v2h-2v2h-3v1H6v-1H4v-2H2V9H1V6h1V4h2V2h2ZM12 1h1v2h2v1h-2v2h-1V4h-2V3h2Z"/>
+    <path class="rain" d="M4 2h6v1h2v2h2v1h1v3H1V6h1V5h2zM4 10h1v2H4v2H3v-2h1zM8 11h1v2H8v2H7v-2h1zM12 10h1v2h-1v2h-1v-2h1z"/>
+  </svg>
+  <span>Tucumán · <output for="hour">19:00</output></span>
+  <input id="hour" type="range" min="0" max="23" value="19" aria-label={copy.hour}>
+</label>
+<button type="button" id="motion-toggle" aria-label={copy.motion} aria-pressed="true"></button>
+</div>
+</div>
