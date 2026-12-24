@@ -1,0 +1,35 @@
+---
+import { type Lang } from "../../i18n/ui";
+import { valle } from "../../i18n/valle";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const copy = valle[lang];
+---
+
+<div class="letter">
+<div class="chapter" id="contact">
+  <div class="label"><svg class="star" aria-hidden="true" viewBox="0 0 14 14" fill="currentColor"><path d="M6 0h2v4h2v2h4v2h-4v2H8v4H6v-4H4V8H0V6h4V4h2Z"/></svg> {copy.contactLabel}</div>
+  <h2>{copy.change} <em>{copy.remainder}</em></h2>
+  <div class="sentence">{copy.at} <select aria-label={copy.workplace}>
+    <option>{copy.company}</option>
+    <option>{copy.store}</option>
+    <option>{copy.myAcademy}</option>
+    <option>{copy.practice}</option>
+    <option>{copy.myClub}</option>
+  </select> {copy.use} <select aria-label={copy.tools}>
+    <option>{copy.systems}</option>
+    <option>{copy.spreadsheets}</option>
+    <option>{copy.app}</option>
+    <option>{copy.legacy}</option>
+  </select> {copy.want} <select aria-label={copy.goal}>
+    <option>{copy.connect}</option>
+    <option>{copy.review}</option>
+    <option>{copy.redesign}</option>
+    <option>{copy.fix}</option>
+    <option>{copy.assess}</option>
+  </select>.</div>
+  <a class="action" id="draft" href="mailto:contacto@lautaroguebel.tech"><svg class="envelope" aria-hidden="true" viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M1 5h20v12H1z"/><path class="flap" d="m1 5 10 7L21 5" fill="var(--green-deep)"/></svg>{copy.draft}</a>
+  <p>{copy.draftHint}</p>
+  <p class="direct">{copy.email} <a href="mailto:contacto@lautaroguebel.tech">contacto@lautaroguebel.tech</a></p>
+</div></div>

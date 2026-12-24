@@ -1,0 +1,29 @@
+---
+import { type Lang } from "../../i18n/ui";
+import { valle } from "../../i18n/valle";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const copy = valle[lang];
+---
+
+<div class="panel" id="academy">
+  <div class="chapter pair">
+    <div class="explain">
+      <div class="label"><svg class="star" aria-hidden="true" viewBox="0 0 14 14" fill="currentColor"><path d="M6 0h2v4h2v2h4v2h-4v2H8v4H6v-4H4V8H0V6h4V4h2Z"/></svg> {copy.academyLabel}</div>
+      <h2>{copy.academyTitle}</h2>
+      <p>{copy.academyHint}</p>
+      <div class="notes">
+        <div><button type="button" data-note="0" aria-controls="note0" aria-expanded="true"><span>01</span>{copy.welcome}</button><p id="note0" >{copy.welcomeNote}</p></div>
+        <div><button type="button" data-note="1" aria-controls="note1" aria-expanded="false"><span>02</span>{copy.access}</button><p id="note1" hidden>{copy.accessNote}</p></div>
+        <div><button type="button" data-note="2" aria-controls="note2" aria-expanded="false"><span>03</span>{copy.contract}</button><p id="note2" hidden>{copy.contractNote}</p></div>
+      </div>
+    </div>
+    <div class="phone"><span class="signal" aria-hidden="true"><i></i></span><img src="/valle/academy.webp" width="883" height="1925" alt={copy.phoneAlt}>
+      <button type="button" class="pin" style="top:37.5%" aria-label={copy.welcomePin} data-point="0" aria-pressed="true">1</button>
+      <button type="button" class="pin" style="top:50%" aria-label={copy.accessPin} data-point="1" aria-pressed="false">2</button>
+      <button type="button" class="pin" style="top:62.5%" aria-label={copy.contractPin} data-point="2" aria-pressed="false">3</button>
+    </div>
+    <div class="caption-mobile" aria-live="polite">{copy.welcomeNote}</div>
+  </div>
+</div>

@@ -1,0 +1,27 @@
+---
+import { type Lang } from "../../i18n/ui";
+import { valle } from "../../i18n/valle";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const copy = valle[lang];
+---
+
+<div class="chapter pair" id="club">
+  <div class="explain" id="padel">
+    <div class="label"><svg class="star" aria-hidden="true" viewBox="0 0 14 14" fill="currentColor"><path d="M6 0h2v4h2v2h4v2h-4v2H8v4H6v-4H4V8H0V6h4V4h2Z"/></svg> {copy.clubLabel}</div>
+    <h2>{copy.clubTitle}</h2>
+    <p>{copy.clubHint}</p>
+    <button class="action" type="button" id="unfold" data-open={copy.showPlan} data-close={copy.showPhoto} aria-controls="plan systems" aria-expanded="false">{copy.showPlan}</button>
+    <dl id="systems" hidden>
+      <dt>{copy.reception}</dt><dd>{copy.receptionNote}</dd>
+      <dt>{copy.school}</dt><dd>{copy.schoolNote}</dd>
+      <dt>{copy.operation}</dt><dd>{copy.operationNote}</dd>
+    </dl>
+  </div>
+  <button id="plan" type="button" aria-label={copy.flip} aria-pressed="false" aria-controls="systems">
+    <img class="under" src="/valle/plan.webp" alt={copy.planAlt}>
+    <img class="front" src="/valle/club.webp" alt={copy.courtAlt}>
+    <span class="fold" aria-hidden="true"></span>
+  </button>
+</div>

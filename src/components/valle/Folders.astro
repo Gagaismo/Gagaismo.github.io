@@ -1,0 +1,71 @@
+---
+import { type Lang } from "../../i18n/ui";
+import { valle } from "../../i18n/valle";
+import { caseHref, caseUi } from "../../i18n/cases";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const copy = valle[lang];
+---
+
+<div class="chapter" id="cases">
+  <div class="label" id="automation"><svg class="star" aria-hidden="true" viewBox="0 0 14 14" fill="currentColor"><path d="M6 0h2v4h2v2h4v2h-4v2H8v4H6v-4H4V8H0V6h4V4h2Z"/></svg> {copy.realCases}</div>
+  <h2>{copy.decisions}</h2>
+  <p class="hint">{copy.caseIntro}</p>
+  <svg aria-hidden="true" width="0" height="0" style="position:absolute">
+    <defs>
+      <path id="pocket-edge" d="M0 .22Q0 .11 .06 .11H.41C.51 .11 .48 0 .58 0H.94Q1 0 1 .11V.89Q1 1 .94 1H.06Q0 1 0 .89Z"/>
+      <clipPath id="pocket" clipPathUnits="objectBoundingBox"><use href="#pocket-edge"/></clipPath>
+    </defs>
+  </svg>
+  <div class="files">
+    <div class="file academy">
+      <div class="preview">
+        <div aria-hidden="true">
+          <span class="sheet index" data-slot="0">{copy.welcome}</span>
+          <span class="sheet note" data-slot="1">{copy.contract}</span>
+          <span class="sheet photo" data-slot="2">{copy.access}</span>
+          <span class="sheet extra" data-slot="3">{copy.sale}</span>
+          <span class="cover">
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none"><use href="#pocket-edge"/></svg>
+            <span>{copy.enrollment}<small>01</small></span>
+          </span>
+        </div>
+        <button type="button" class="folder-toggle" aria-label={copy.addSale}></button>
+      </div>
+      <details>
+        <summary>
+          <span class="folder-label">{copy.academy}</span>
+        </summary>
+        <div class="summary"><p><b>{copy.problem}</b> {copy.academyProblem}</p><p><b>{copy.decision}</b> {copy.academyDecision}</p>
+          <a href={caseHref("automation", lang)}>{caseUi[lang].full}</a>
+        </div>
+      </details>
+      <a href="#academy">{copy.enrollmentLink} <span aria-hidden="true">↘</span></a>
+    </div>
+    <div class="file club">
+      <div class="preview">
+        <div aria-hidden="true">
+          <span class="sheet index" data-slot="0">{copy.school}</span>
+          <span class="sheet note" data-slot="1">{copy.stock}</span>
+          <span class="sheet photo" data-slot="2">{copy.bookings}</span>
+          <span class="sheet extra" data-slot="3">{copy.log}</span>
+          <span class="cover">
+            <svg viewBox="0 0 1 1" preserveAspectRatio="none"><use href="#pocket-edge"/></svg>
+            <span>{copy.operations}<small>02</small></span>
+          </span>
+        </div>
+        <button type="button" class="folder-toggle" aria-label={copy.addLog}></button>
+      </div>
+      <details>
+        <summary>
+          <span class="folder-label">{copy.club}</span>
+        </summary>
+        <div class="summary"><p><b>{copy.problem}</b> {copy.clubProblem}</p><p><b>{copy.decision}</b> {copy.clubDecision}</p>
+          <a href={caseHref("club-padel", lang)}>{caseUi[lang].full}</a>
+        </div>
+      </details>
+      <a href="#club">{copy.planLink} <span aria-hidden="true">↘</span></a>
+    </div>
+  </div>
+</div>

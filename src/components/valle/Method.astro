@@ -1,0 +1,37 @@
+---
+import { type Lang } from "../../i18n/ui";
+import { valle } from "../../i18n/valle";
+
+interface Props { lang: Lang }
+const { lang } = Astro.props;
+const copy = valle[lang];
+---
+
+<div class="panel process" id="method">
+  <div class="chapter pair">
+    <div><div class="label"><svg class="star" aria-hidden="true" viewBox="0 0 14 14" fill="currentColor"><path d="M6 0h2v4h2v2h4v2h-4v2H8v4H6v-4H4V8H0V6h4V4h2Z"/></svg> {copy.method}</div><h2>{copy.questions} <em>{copy.guide}</em></h2><p>{copy.methodIntro}</p></div>
+    <div class="track"><span class="thread" aria-hidden="true"></span>
+      <details name="method" open>
+        <summary><span class="number">01</span>{copy.assessment}<span class="toggle"></span></summary>
+        <p><b>{copy.assessmentQuestion}</b> {copy.assessmentText}</p>
+      </details>
+      <details name="method" >
+        <summary><span class="number">02</span>{copy.architecture}<span class="toggle"></span></summary>
+        <p><b>{copy.architectureQuestion}</b> {copy.architectureText}</p>
+      </details>
+      <details name="method" >
+        <summary><span class="number">03</span>{copy.experience}<span class="toggle"></span></summary>
+        <p><b>{copy.experienceQuestion}</b> {copy.experienceText}</p>
+      </details>
+      <details name="method" >
+        <summary><span class="number">04</span>{copy.integrations}<span class="toggle"></span></summary>
+        <p><b>{copy.integrationsQuestion}</b> {copy.integrationsText}</p>
+      </details>
+      <details name="method" >
+        <summary><span class="number">05</span>{copy.testing}<span class="toggle"></span></summary>
+        <p><b>{copy.testingQuestion}</b> {copy.testingText}</p>
+      </details>
+    </div>
+  </div>
+  <div class="field" aria-hidden="true"></div>
+</div>
