@@ -1,33 +1,63 @@
 ---
-import Base from "../../layouts/Base.astro";
-import Hero from "../../components/Hero.astro";
-import BeforeAfter from "../../components/BeforeAfter.astro";
-import AutomationFlow from "../../components/AutomationFlow.astro";
-import Method from "../../components/Method.astro";
-import PadelCase from "../../components/PadelCase.astro";
-import Services from "../../components/Services.astro";
-import Contact from "../../components/Contact.astro";
-import Cable from "../../components/Cable.astro";
-import { languages, type Lang } from "../../i18n/ui";
+import "../../styles/valle.css";
+import { languages, defaultLang, type Lang } from "../../i18n/ui";
 import { home } from "../../i18n/home";
-import { caseHref, caseUi } from "../../i18n/cases";
+import { valle } from "../../i18n/valle";
+import Landscape from "../../components/valle/Landscape.astro";
+import Folders from "../../components/valle/Folders.astro";
+import Enrollment from "../../components/valle/Enrollment.astro";
+import Club from "../../components/valle/Club.astro";
+import Method from "../../components/valle/Method.astro";
+import Contact from "../../components/valle/Contact.astro";
+import Lake from "../../components/valle/Lake.astro";
 
 export function getStaticPaths() {
   return (Object.keys(languages) as Lang[]).map((lang) => ({ params: { lang } }));
 }
 
 const lang = Astro.params.lang as Lang;
-const copy = home[lang];
-const full = caseUi[lang].full;
+const copy = valle[lang];
+const url = (locale: Lang) => new URL(`/${locale}/`, Astro.site);
 ---
 
-<Base lang={lang}>
-  <Cable />
-  <Hero copy={copy.hero} />
-  <BeforeAfter copy={copy.change} caseLink={{ href: caseHref("automation", lang), label: full }} />
-  <AutomationFlow copy={copy.flow} />
-  <Method copy={copy.method} />
-  <PadelCase copy={copy.padel} caseLink={{ href: caseHref("club-padel", lang), label: full }} />
-  <Services copy={copy.offer} />
-  <Contact copy={copy.contact} />
-</Base>
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{copy.title}</title>
+    <meta name="description" content={copy.intro} />
+    <meta name="theme-color" content="#f4f1ea" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={copy.title} />
+    <meta property="og:description" content={copy.intro} />
+    <meta property="og:url" content={url(lang)} />
+    <meta property="og:image" content={new URL("/valle/dusk.webp", Astro.site)} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="canonical" href={url(lang)} />
+    {(Object.keys(languages) as Lang[]).map(locale => (
+      <link rel="alternate" hreflang={locale} href={url(locale)} />
+    ))}
+    <link rel="alternate" hreflang="x-default" href={url(defaultLang)} />
+  </head>
+  <body>
+    <a class="skip" href="#content">{home[lang].skip}</a>
+    <main id="top">
+      <Landscape lang={lang} />
+      <div class="book">
+        <Folders lang={lang} />
+        <Enrollment lang={lang} />
+        <Club lang={lang} />
+        <Method lang={lang} />
+        <Contact lang={lang} />
+      </div>
+    </main>
+    <Lake lang={lang} />
+    <script>
+      import "../../scripts/valle.js";
+    </script>
+  </body>
+</html>
