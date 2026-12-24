@@ -1,27 +1,16 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-
-// T17, S11 (L93): the designer asked to refine the components that look stock. Each one moves to the
-// page's own drawing language (serif captions, 1.5px ink lines, survey stations, tone steps) without a
-// new colour: the method carousel (replaced by stacking cards in T22, tests/build/scroll-motion.test.ts), the composer, the buttons, the header and its language switch, the
-// contact rows, the offer ledger, the padel outcome, the real graph, the case facts, the footer icon
-// and the disclosure.
+import { caseHref } from "../../src/i18n/cases";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const read = (path: string) => readFileSync(join(dist, path, "index.html"), "utf8");
 const langs = ["es", "en"] as const;
-const pages = ["es", "en", "es/casos/automatizacion", "en/cases/automation", "es/casos/club-de-padel", "en/cases/padel-club"];
-
-const shippedCss = () => {
-  const assets = join(dist, "_astro");
-  const files = readdirSync(assets)
-    .filter((file) => file.endsWith(".css"))
-    .map((file) => readFileSync(join(assets, file), "utf8"));
-  const inline = pages.flatMap((path) => [...read(path).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]!));
-  return [...files, ...inline].join("\n");
-};
+const shippedCss = (html: string) => [
+  ...[...html.matchAll(/<link\b[^>]*href="(\/_astro\/[\w.-]+\.css)"/g)].map((m) => readFileSync(join(dist, m[1]!), "utf8")),
+  ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]),
+].join("\n");
 const unscoped = (s: string) => s.replace(/\[data-astro-cid-[\w-]+\]/g, "").trim();
 // Innermost rules with the at-rules around them; selectors without Astro's scope attribute.
 const leafRules = (css: string) => {
@@ -46,32 +35,32 @@ const leafRules = (css: string) => {
   }
   return out;
 };
-const css = shippedCss();
-const rules = leafRules(css);
-/** Bodies of the rules whose selector list has exactly `selector`, under an at-rule matching `at` (none if omitted). */
-const body = (selector: string, at?: RegExp) =>
-  rules
+// The full case pages retain the original editorial layout; never borrow rules from the home.
+const rules = leafRules(shippedCss(read(caseHref("automation", "es"))));
+const homeRules = leafRules(shippedCss(read("es")));
+const ruleBody = (source: typeof rules) => (selector: string, at?: RegExp) =>
+  source
     .filter((r) => r.selector.split(",").map((s) => s.trim()).includes(selector) && (at ? at.test(r.at) : !r.at))
     .map((r) => r.body)
     .join(";");
+const body = ruleBody(rules);
+const home = ruleBody(homeRules);
 
-describe("2. the composer's topics", () => {
-  it("draws its own ring instead of the native radio", () => {
-    const input = body(".opt input");
-    expect(input).toMatch(/appearance:\s*none/);
-    expect(input).not.toMatch(/accent-color/);
-    expect(input).toMatch(/width:\s*14px/);
-    expect(input).toMatch(/border:\s*1\.5px solid var\(--ink\)/);
-    expect(input).toMatch(/border-radius:\s*50%/);
-    expect(body(".opt input:checked")).toMatch(/background:\s*var\(--ink\)/);
-    expect(body(".opt input:checked")).toMatch(/var\(--sage\)/);
+describe("2. the composer's choices", () => {
+  it("keeps the three native selects touch-sized and inside the sentence", () => {
+    const select = home(".sentence select");
+    expect(select).not.toMatch(/appearance:none/);
+    expect(select).toContain("max-width:100%");
+    expect(select).toContain("min-height:44px");
+    expect(select).toContain("font:600 var(--fs-lead)/1.4 var(--sans)");
   });
 
-  it("marks the chosen topic with the sage wash, not a black slab", () => {
-    const checked = body(".opt:has(input:checked)");
-    expect(checked).toMatch(/background:\s*var\(--sage\)/);
-    expect(checked).not.toMatch(/var\(--ink\)/);
-    expect(body(".opt")).not.toMatch(/background:\s*var\(--tone\)/);
+  it("underlines the choices in deep green on a transparent ground", () => {
+    const select = home(".sentence select");
+    expect(select).toContain("border-bottom:2px solid var(--green-deep)");
+    expect(select).toContain("color:var(--green-deep)");
+    expect(select.match(/background:[^;]+/g)?.at(-1)).toBe("background:0 0");
+    expect(home(":focus-visible")).toContain("outline:3px solid var(--brick)");
   });
 });
 
@@ -84,11 +73,15 @@ describe("3. buttons", () => {
     expect(quiet).not.toMatch(/var\(--tone/);
   });
 
-  it.each(langs)("/%s/: every action button carries a drawn 1.5px mark hidden from assistive tech", (lang) => {
-    const buttons = [...read(lang).matchAll(/<a\b[^>]*class="btn\b(?![^"]*btn--quiet)[^"]*"[^>]*>([\s\S]*?)<\/a>/g)];
-    expect(buttons.length).toBeGreaterThanOrEqual(3);
-    for (const [, inner] of buttons) expect(inner).toMatch(/<svg\b[^>]*class="btn__mark"[^>]*aria-hidden="true"/);
+  it.each(langs)("/%s/: hides drawn action marks from assistive tech in both layouts", (lang) => {
+    for (const key of ["automation", "club-padel"] as const) {
+      const buttons = [...read(caseHref(key, lang)).matchAll(/<a\b[^>]*class="btn\b(?![^"]*btn--quiet)[^"]*"[^>]*>([\s\S]*?)<\/a>/g)];
+      expect(buttons.length).toBeGreaterThanOrEqual(2);
+      for (const [, inner] of buttons) expect(inner).toMatch(/<svg\b[^>]*class="btn__mark"[^>]*aria-hidden="true"/);
+    }
     expect(body(".btn__mark")).toMatch(/stroke-width:\s*1\.5/);
+    expect(read(lang)).toMatch(/id="draft"[^>]*><svg class="envelope" aria-hidden="true"[^>]*stroke-width="1\.6"/);
+    expect(read(lang)).toMatch(/class="cta"[^>]*>[^<]+<span aria-hidden="true">↓<\/span>/);
   });
 });
 
@@ -100,7 +93,8 @@ describe("4-5. the header", () => {
   });
 
   it.each(langs)("/%s/: the wordmark's accessible name is the full name at every width", (lang) => {
-    const mark = read(lang).match(/<a class="wordmark"[^>]*>([\s\S]*?)<\/a>/);
+    expect(read(lang)).toMatch(/<a href="#top" aria-label="Lautaro Guebel · (Inicio|Home)"><svg class="signature"[^>]*aria-hidden="true"/);
+    const mark = read(caseHref("automation", lang)).match(/<a class="wordmark"[^>]*>([\s\S]*?)<\/a>/);
     expect(mark).not.toBeNull();
     expect(mark![1]).toMatch(/<span class="wordmark__full"[^>]*>Lautaro Guebel<\/span>/);
     expect(mark![1]).toMatch(/<span class="wordmark__mono"[^>]*aria-hidden="true"[^>]*>LG<\/span>/);
@@ -121,53 +115,59 @@ describe("4-5. the header", () => {
   });
 });
 
-describe("6. the contact rows", () => {
-  it("drops the grey band and sets each label as an italic serif caption", () => {
-    expect(body(".row:nth-child(odd)")).not.toMatch(/background/);
-    const label = body(".row small");
-    expect(label).toMatch(/var\(--serif\)/);
-    expect(label).toMatch(/font-style:\s*italic/);
+describe("6. the contact sentence", () => {
+  it("uses a serif sentence and small supporting text, no grey rows", () => {
+    expect(home(".sentence")).toContain("font-family:var(--serif)");
+    expect(home(".sentence")).toContain("border-block:1px solid var(--tone-strong)");
+    expect(home("#contact p")).toContain("font-size:var(--fs-small)");
+    expect(home(".letter")).toContain("background:var(--plate)");
   });
 
-  it("aligns the rows to the page's grid", () => {
-    expect(body(".row")).toMatch(/grid-template-columns:\s*repeat\(12/);
+  it("constrains the centered letter and lets a direct address wrap", () => {
+    expect(home("#contact")).toContain("max-width:48rem");
+    expect(home("#contact")).toContain("text-align:center");
+    expect(home(".sentence", /720px/)).toContain("text-align:left");
+    expect(home(".direct a")).toContain("overflow-wrap:anywhere");
   });
 });
 
-describe("7. the offer ledger", () => {
-  // L118: on the ink band the intro reads in sage. T24 found 45be296 had folded it into the selection
-  // rule, so the paragraph sat on a sage-ink block.
-  it("sets the offer's intro in sage on the ink band, with no block behind it", () => {
-    expect(body(".offer__head p")).toMatch(/color:\s*var\(--sage\)/);
-    expect(body(".offer__head p")).not.toMatch(/background/);
+describe("7. the project folders", () => {
+  it("lays sage and straw previews over their own local artwork", () => {
+    expect(home(".academy")).toContain("--tint:var(--mica-sage)");
+    expect(home(".academy")).toContain("--photo:url(/valle/academy.webp)");
+    expect(home(".club")).toContain("--tint:var(--mica-straw)");
+    expect(home(".club")).toContain("--photo:url(/valle/club.webp)");
+    expect(home(".preview:before")).toContain("var(--photo) center/cover");
   });
 
-  it("is one plate with its lines separated by space, no zebra", () => {
-    expect(body(".entry:nth-child(even)")).toBe("");
-    expect(body(".ledger")).toMatch(/row-gap:/);
+  it("places two equal folders side by side until the phone layout", () => {
+    expect(home(".files")).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
+    expect(home(".files")).toContain("align-items:start");
+    expect(home(".files", /720px/)).toContain("grid-template-columns:1fr");
+    expect(home(".file .summary")).toContain("text-align:left");
   });
 
-  it("sets the old way as a small italic serif line above the title", () => {
-    const was = body(".entry__was");
-    expect(was).toMatch(/var\(--fs-small\)/);
-    expect(was).toMatch(/var\(--serif\)/);
-    expect(was).toMatch(/font-style:\s*italic/);
-    // The minifier folds grid-row and grid-column into grid-area: row-start / column-start / ...
-    expect(was).toMatch(/grid-(row|area):\s*1\b/);
-    expect(body(".entry__title")).toMatch(/grid-(row|area):\s*2\b/);
+  it("fans sheets on keyboard focus while keeping the add control above the cover", () => {
+    expect(home(".file:has(summary:focus-visible) .sheet")).toContain("transform:var(--fan)");
+    expect(home(".preview:not(.added) .extra")).toContain("visibility:hidden");
+    expect(home(".sheet.lift")).toContain("z-index:5");
+    expect(home(".cover")).toContain("z-index:6");
+    expect(home(".file .folder-toggle")).toContain("z-index:7");
+    expect(home(".file .folder-toggle")).toContain("width:clamp(2.75rem,17cqw,3rem)");
   });
 });
 
 describe("8. the padel outcome", () => {
-  it.each(langs)("/%s/: reads as a register of stations, the demo's real date in a <time>", (lang) => {
-    const html = read(lang);
-    const register = html.match(/<ol class="register[^"]*"[^>]*>([\s\S]*?)<\/ol>/);
-    expect(register, "an ol.register").not.toBeNull();
-    expect(register![1]).toMatch(/<time\b[^>]*datetime="2026-09-17"[^>]*>17\/09\/2026<\/time>/);
-    // L115: the user added the delivery a month after the demo.
-    expect(register![1]).toMatch(/<time\b[^>]*datetime="2026-10-17"[^>]*>17\/10\/2026<\/time>/);
-    expect(register![1].match(/<li\b/g)?.length).toBe(3);
-    expect(body(".register li:not(:last-child):after") + body(".register li:not(:last-child)::after")).toMatch(/background:\s*var\(--ink\)/);
+  it.each(langs)("/%s/: preserves the approved demo, same-day changes and real delivery date in the linked case", (lang) => {
+    const path = caseHref("club-padel", lang);
+    expect(read(lang)).toContain(`href="${path}"`);
+    const result = read(path).match(/(?:El resultado|The result)<\/h3><ul class="marks marks--dot"[^>]*>([^]*?)<\/ul>/)?.[1] ?? "";
+    const items = [...result.matchAll(/<li\b[^>]*>([^]*?)<\/li>/g)].map(m => m[1]);
+    expect(items).toHaveLength(3);
+    expect(items[0]).toMatch(lang === "es" ? /17\/09\/2026 fue aprobada/ : /17\/09\/2026 was approved/);
+    expect(items[1]).toMatch(lang === "es" ? /dos cambios.*mismo día/ : /Both changes.*same day/);
+    expect(items[2]).toMatch(/<time\b[^>]*datetime="2026-10-17"[^>]*>17\/10\/2026<\/time>/);
+    expect(items[2]).toContain(lang === "es" ? "Sistema terminado y entregado" : "System finished and delivered");
   });
 });
 
@@ -226,40 +226,39 @@ describe("12. the disclosure", () => {
   });
 
   it.each(langs)("/%s/: draws the plus inside a 14 px ring", (lang) => {
-    const mark = read(lang).match(/<svg\b[^>]*class="wf__mark"[^>]*>([\s\S]*?)<\/svg>/);
+    const mark = read(caseHref("automation", lang)).match(/<svg\b[^>]*class="wf__mark"[^>]*>([\s\S]*?)<\/svg>/);
     expect(mark).not.toBeNull();
     expect(mark![0]).toMatch(/width="14"/);
     expect(mark![1]).toMatch(/<circle\b/);
   });
 });
 
-// The parent's visual review of T17: the register overprinted by the lists' dash column, the carousel's
-// tally far under a short step, the real graph's names at 9 px on tablets, a name that could end in "…",
-// and the cable's envelope close to the hero's link on the narrowest phones.
 const px = (selector: string, value: string) => {
   const at = rules.find((r) => r.selector.split(",").map((s) => s.trim()).includes(selector) && new RegExp(`(^|;)\\s*${value}`).test(r.body))?.at;
   const m = at?.match(/max-width:\s*(\d+)px|width\s*<=\s*(\d+)px/);
   return m ? Number(m[1] ?? m[2]) : undefined;
 };
 
-describe("T17 review: the padel register", () => {
-  it("keeps the lists' dash column off the register's entries", () => {
-    expect(body(".facts li")).not.toMatch(/grid-template-columns/);
-    expect(body(".facts ul li")).toMatch(/grid-template-columns:\s*12px\s+minmax\(0,\s*1fr\)/);
-    // One column (when over what) by default, so the date never falls into a 12 px track.
-    expect(body(".register li")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+describe("linked padel result", () => {
+  const club = ruleBody(leafRules(shippedCss(read(caseHref("club-padel", "es")))));
+
+  it("reserves a dedicated track for the dot, leaving the result full-width", () => {
+    expect(club(".marks li")).toContain("grid-template-columns:12px minmax(0,1fr)");
+    expect(club(".marks li")).toContain("column-gap:12px");
+    expect(club(".marks--dot li:before")).toContain("background:var(--ink)");
+    expect(club(".marks--dot li:before")).toContain("width:9px");
   });
 
-  it("sets the when beside the what where its column is wide enough, aligned across entries", () => {
-    expect(body(".facts--register")).toMatch(/container-type:\s*inline-size/);
-    expect(body(".register", /@container/)).toMatch(/grid-template-columns:\s*max-content\s+minmax\(0,\s*1fr\)/);
-    expect(body(".register li", /@container/)).toMatch(/grid-template-columns:\s*subgrid/);
+  it("groups delivery date and outcome in the same grid cell with tabular numerals", () => {
+    expect(read(caseHref("club-padel", "es"))).toMatch(/<li\b[^>]*><span\b[^>]*><time class="delivery__when"[^>]*>17\/10\/2026<\/time> — Sistema terminado y entregado\.<\/span><\/li>/);
+    expect(club(".delivery__when")).toContain("font-variant-numeric:tabular-nums");
+    expect(club(".delivery__when")).toContain("font-weight:600");
   });
 });
 
 describe("T17 review: the real graph's names", () => {
   it("switches to the tall plan wherever the wide one would set its names under 13 px", () => {
-    const html = read("es");
+    const html = read(caseHref("automation", "es"));
     const svg = html.match(/<svg class="wf__svg wf__svg--wide"[^>]*viewBox="0 0 (\d+) \d+"[^>]*--wf-font:(\d+)px/);
     expect(svg).not.toBeNull();
     const [view, font] = [Number(svg![1]), Number(svg![2])];
@@ -295,17 +294,13 @@ describe("T17 review: the wordmark", () => {
   });
 });
 
-describe("T17 review: the cable's envelope beside the hero's link", () => {
-  it("keeps 16 px or more between the envelope and the link on phones", () => {
-    const pad = body(".hero__act .link", /max-width:\s*720px|width\s*<=\s*720px/).match(
-      /padding-left:\s*max\(0(?:px)?,\s*(\d+)px\s*-\s*var\(--inset\)\s*\/\s*2\)/,
-    );
-    expect(pad).not.toBeNull();
-    // The envelope is centred in the inset, 14 px wide with a 1.5 px outline: its right edge sits at
-    // inset / 2 + 7.75 px; the link starts at the inset plus its padding.
-    for (const inset of [28, 30, 36, 43]) {
-      const gap = inset + Math.max(0, Number(pad![1]) - inset / 2) - (inset / 2 + 7.75);
-      expect(gap, `inset ${inset}`).toBeGreaterThanOrEqual(16);
-    }
+describe("mobile hero actions", () => {
+  it("lets actions wrap and keeps the day controls separate from the contact link", () => {
+    expect(home(".actions")).toContain("flex-wrap:wrap");
+    expect(home(".actions a")).toContain("min-height:44px");
+    expect(home(".actions", /460px/)).toContain("gap:.18rem 1rem");
+    expect(home(".day-controls")).toContain("display:flex");
+    expect(home(".day-controls")).not.toMatch(/position:(absolute|fixed)/);
+    for (const lang of langs) expect(read(lang)).toMatch(/href="#contact">[^<]+<\/a><\/div><\/article><div class="day-controls">/);
   });
 });

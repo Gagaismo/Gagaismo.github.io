@@ -1,17 +1,22 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { caseHref } from "../../src/i18n/cases";
 
 const dist = fileURLToPath(new URL("../../dist/", import.meta.url));
 const page = (lang: string) => readFileSync(join(dist, lang, "index.html"), "utf8");
 const langs = ["es", "en"] as const;
-const phoneFrames = /<figure\b[^>]*\bdata-phone(?=[\s>])[^>]*>([\s\S]*?)<\/figure>/g;
-// The <section> labelled by a heading id, up to its first closing tag.
-const sectionOf = (html: string, id: string) => {
-  const start = html.search(new RegExp(`<section\\b[^>]*\\baria-labelledby="${id}"`));
-  return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
-};
+const shippedCss = (html: string) => [
+  ...[...html.matchAll(/<link\b[^>]*href="(\/_astro\/[\w.-]+\.css)"/g)].map((m) => readFileSync(join(dist, m[1]!), "utf8")),
+  ...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1]),
+].join("\n");
+
+const shippedScripts = (html: string) => [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)]
+  .map(([, attrs, inline]) => {
+    const src = attrs.match(/src="(\/_astro\/[\w.-]+\.js)"/)?.[1];
+    return src ? readFileSync(join(dist, src), "utf8") : inline;
+  }).join("\n");
 
 const technologies = [
   "React", "React Native", "Astro", "Supabase", "PostgreSQL", "Postgres", "MySQL", "SQLite", "MongoDB", "Firebase",
@@ -61,126 +66,95 @@ describe.each(langs)("home /%s/", (lang) => {
     expect(page(lang).toLowerCase()).not.toMatch(/rflap|r flap|orca-stack/);
   });
 
-  it("draws one decorative cable with a node per main section", () => {
-    const html = page(lang);
-    const cables = html.match(/<[a-z]+\b[^>]*\bdata-cable(?=[\s>])[^>]*>/g) ?? [];
-    expect(cables).toHaveLength(1);
-    expect(cables[0]).toMatch(/\baria-hidden="true"/);
-    const nodes = [...html.matchAll(/\bdata-cable-node="([a-z]+)"/g)].map((m) => m[1]);
-    expect(nodes).toEqual(["hero", "automation", "method", "padel", "offer", "contact"]);
+  const html = page(lang);
+  const es = lang === "es";
+  const academy = html.match(/<div class="panel" id="academy">[\s\S]*?(?=<div class="chapter pair" id="club">)/)?.[0] ?? "";
+  const club = html.match(/<div class="chapter pair" id="club">[\s\S]*?(?=<div class="panel process")/)?.[0] ?? "";
+  const labels = es ? ["Bienvenida", "Acceso", "Contrato"] : ["Welcome", "Access", "Contract"];
+
+  it("threads five consecutive method stations with one decorative line", () => {
+    const track = html.match(/<div class="track">[\s\S]*?(?=<div class="field")/)?.[0] ?? "";
+    expect(track.match(/<span class="thread" aria-hidden="true">/g)).toHaveLength(1);
+    expect([...track.matchAll(/<span class="number">(\d+)<\/span>/g)].map(m => m[1])).toEqual(["01", "02", "03", "04", "05"]);
   });
 
-  // L76: the hero phone's feed moved into the automation case, as the plan's live event log.
-  it("shows a decorative feed of sample automation events with a hidden description", () => {
-    const html = page(lang);
-    const feeds = html.match(/<[a-z]+\b[^>]*\bdata-feed(?=[\s>])[^>]*>/g) ?? [];
-    expect(feeds).toHaveLength(1);
-    expect(feeds[0]).toMatch(/\baria-hidden="true"/);
-    expect(html.match(/\bdata-feed-card(?=[\s>])/g)?.length ?? 0).toBeGreaterThanOrEqual(3);
-    expect(html).toContain(lang === "es" ? "datos de ejemplo" : "sample data");
-    const desc = html.match(/<p\b[^>]*\bdata-feed-desc(?=[\s>])[^>]*>([^<]*)<\/p>/);
-    expect(desc?.[0]).toMatch(/\bclass="sr-only"/);
-    expect(desc?.[1]?.trim().length ?? 0).toBeGreaterThan(40);
+  it("pairs a decorative signal with three named, selectable phone annotations", () => {
+    expect(academy.match(/<span class="signal" aria-hidden="true">/g)).toHaveLength(1);
+    const points = [...academy.matchAll(/<button [^>]*aria-label="([^"]+)" data-point="(\d)" aria-pressed="(true|false)">(\d)<\/button>/g)];
+    expect(points.map(m => m.slice(1))).toEqual(labels.map((label, i) =>
+      [`${i + 1}. ${label}`, String(i), String(i === 0), String(i + 1)]));
   });
 
-  // T13: the padel marker went too (eyebrow ban); "second case" now opens its lead.
-  it("keeps both cases in their sections, neither opening with a marker label", () => {
-    const html = page(lang);
-    const sections = [...html.matchAll(/<section\b[^>]*>/g)].map((m) => m[0]);
-    const cased = sections
-      .filter((tag) => /\bdata-case="/.test(tag))
-      .map((tag) => [tag.match(/\bdata-case="([a-z]+)"/)?.[1], tag.match(/\baria-labelledby="([^"]+)"/)?.[1]]);
-    expect(cased).toEqual([
-      ["automation", "change-title"],
-      ["automation", "flow-title"],
-      ["automation", "method-title"],
-      ["padel", "padel-title"],
-    ]);
+  it("routes the two folders to their own panel and localized case page", () => {
+    const files = [...html.matchAll(/<div class="file (\w+)">[\s\S]*?<\/details><a href="#(\w+)"/g)];
+    expect(files.map(m => [m[1], m[2]])).toEqual([["academy", "academy"], ["club", "club"]]);
+    expect(files.map(m => m[0].match(/<a href="([^"]+)"/)?.[1])).toEqual([caseHref("automation", lang), caseHref("club-padel", lang)]);
+    expect(academy).toContain("01 / ");
+    expect(club).toContain("02 / ");
     expect(html).not.toMatch(/\bdata-case-marker=/);
   });
 
-  // Craft floor: no eyebrow or kicker above a heading. The heading is the first text of each section,
-  // and no tracked mono label is left in them.
-  it.each(["change-title", "flow-title", "method-title"])("opens the %s section with its heading, no label above it", (id) => {
-    const section = sectionOf(page(lang), id);
-    expect(section).not.toBe("");
-    const before = section.slice(0, section.indexOf("<h2"));
-    expect(before.replace(/<[^>]+>/g, "").trim()).toBe("");
-    expect(section).not.toMatch(/\bdata-case-marker=/);
-    expect(section).not.toMatch(/\bclass="[^"]*\b(case-mark|label)\b/);
+  it.each([0, 1, 2])("connects note %i to its localized explanation and initial visibility", (i) => {
+    expect(academy).toContain(`data-note="${i}" aria-controls="note${i}" aria-expanded="${i === 0}"><span>0${i + 1}</span>${labels[i]}</button><p id="note${i}"${i ? " hidden" : ""}>`);
+    const note = academy.match(new RegExp(`<p id="note${i}"[^>]*>([^<]+)</p>`))?.[1];
+    const outcomes = es ? [/vuelve a intentar y avisa al equipo/, /reintentos.*equipo recibe un aviso/, /días 2 y 5.*día 7.*interviene/]
+      : [/retries and alerts staff/, /retries.*staff get an alert/, /days 2 and 5.*day 7.*staff member steps in/];
+    expect(note).toMatch(outcomes[i]!);
   });
 
-  // L75: the automation case takes the calm look of the hero and footer: ink on paper; no court blue,
-  // no ball yellow, no blueprint grid.
-  it("draws the automation case without court blue, ball yellow or a blueprint grid", () => {
-    for (const id of ["change-title", "flow-title", "method-title"]) {
-      const section = sectionOf(page(lang), id);
-      expect(section, id).not.toMatch(/#(ffe927|1e4bd7|1a40b8|163aa6|5577e0|e4eafb)\b/i);
-      expect(section.match(/<section\b[^>]*>/)?.[0], id).not.toMatch(/\bblueprint\b/);
+  it("draws the academy in sage without court blue, ball yellow or blueprint grids", () => {
+    expect(academy).toContain('class="phone"');
+    expect(academy + shippedCss(html)).not.toMatch(/#(ffe927|1e4bd7|1a40b8|163aa6|5577e0|e4eafb)\b|\bblueprint\b/i);
+    expect(shippedCss(html)).toMatch(/\.panel\{[^}]*background:var\(--sage\)/);
+  });
+
+  it("repeats the first full explanation in a polite live caption below the phone", () => {
+    const note = academy.match(/<p id="note0">([^<]+)<\/p>/)?.[1] ?? "";
+    expect(note.length).toBeGreaterThan(80);
+    expect(academy).toContain(`</button></div><div class="caption-mobile" aria-live="polite">${note}</div>`);
+    expect(academy).not.toMatch(/skool|webhook|https?:|n8n|@|token/i);
+  });
+
+  it("keeps the three phone targets clear of each other and inside the screen vertically", () => {
+    const css = shippedCss(html);
+    expect(css).toMatch(/\.phone\{width:min\(100%,15rem\)/);
+    expect(css).toMatch(/\.phone \.pin\{[^}]*width:44px;height:44px[^}]*translateY\(-50%\)/);
+    const height = (15 * 16 - 2 * 7) * 1925 / 883;
+    const centers = [...academy.matchAll(/class="pin" style="top:([\d.]+)%"/g)].map(m => Number(m[1]) * height / 100);
+    expect(centers).toHaveLength(3);
+    for (const [i, y] of centers.entries()) {
+      expect(y).toBeGreaterThanOrEqual(i ? centers[i - 1]! + 44 : 22);
+      expect(y + 22).toBeLessThanOrEqual(height);
     }
   });
 
-  it("draws the flow as a plan with a compass rose and a scale bar, the event log beside it", () => {
-    const section = sectionOf(page(lang), "flow-title");
-    const at = section.indexOf("data-flow");
-    const flow = section.slice(at, section.indexOf("</figure>", at));
-    expect(flow.match(/\bdata-compass(?=[\s>])/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
-    expect(flow.match(/\bdata-scale(?=[\s>])/g)?.length ?? 0).toBeGreaterThanOrEqual(1);
-    expect(section).toMatch(/<[a-z]+\b[^>]*\bdata-feed(?=[\s>])[^>]*\baria-hidden="true"/);
-    expect(section).toContain(lang === "es" ? "datos de ejemplo" : "sample data");
-    expect(section).toMatch(/<p\b[^>]*\bclass="sr-only"[^>]*\bdata-feed-desc(?=[\s>])/);
+  it("describes the enrollment screen and its milestones without relying on the picture", () => {
+    const alt = academy.match(/class="phone">[\s\S]*?<img src="\/valle\/academy.webp" width="883" height="1925" alt="([^"]+)"/)?.[1];
+    expect(alt).toMatch(es ? /venta registrada, bienvenida, acceso, contrato y aviso/ : /sale recorded, welcome email, access, contract and message/);
   });
 
-  // L87: on phones the compass rose nearly touched the failure note.
-  it("keeps the compass rose clear of the failure note in the phone plan", () => {
-    const section = sectionOf(page(lang), "flow-title");
-    const at = section.indexOf("flow__svg--tall");
-    const tall = section.slice(at, section.indexOf("</svg>", at));
-    const failY = Number(tall.match(/<rect\b[^>]*\by="([\d.]+)"[^>]*\bheight="84"/)?.[1]);
-    const compassY = Number(tall.match(/\bdata-compass\b[^>]*\btransform="translate\([\d.]+ ([\d.]+)\)"/)?.[1]);
-    const viewH = Number(tall.match(/viewBox="0 0 [\d.]+ ([\d.]+)"/)?.[1]);
-    // The "N" above the rose reaches 42 units above its centre; the needle 26 below.
-    expect(compassY - 42).toBeGreaterThanOrEqual(failY + 84 + 16);
-    expect(viewH).toBeGreaterThanOrEqual(compassY + 26 + 8);
+  it("keeps the hero phone-free and routes the conversation action to the real address", () => {
+    const hero = html.match(/<div class="scene"[^]*?<\/article>/)?.[0] ?? "";
+    expect(hero).not.toMatch(/data-phone|data-feed|class="phone"|academy\.webp/);
+    expect(hero).toContain('<div class="actions"><a class="cta" href="#cases">');
+    expect(hero).toContain(es ? 'href="#contact">Hablemos de tu negocio' : 'href="#contact">Let’s talk about your business');
+    expect(html).toMatch(/id="contact"[^]*?id="draft" href="mailto:contacto@lautaroguebel.tech"/);
   });
 
-  it("shows one or two phone screens in the after column, each in a phone frame with alt text", () => {
-    const html = page(lang);
-    const after = html.slice(html.indexOf("side--after"), html.indexOf("</section>", html.indexOf("side--after")));
-    const phones = [...after.matchAll(phoneFrames)].map((m) => m[1]!);
-    expect(phones.length).toBeGreaterThanOrEqual(1);
-    expect(phones.length).toBeLessThanOrEqual(2);
-    for (const phone of phones) expect(phone).toMatch(/<img\b[^>]*\balt="[^"]{20,}"/);
+  it("shows just one phone, in the academy panel", () => {
+    expect(html.match(/class="phone"/g)).toHaveLength(1);
+    expect(academy.match(/class="phone"/g)).toHaveLength(1);
+    expect(html.match(/<img src="\/valle\/academy\.webp"/g)).toHaveLength(1);
   });
 
-  // L75: "Saca el telefono del hero." The hero keeps the plate, the promise, the lead and the actions.
-  it("shows no phone and no feed in the hero", () => {
-    const html = page(lang);
-    const start = html.search(/<section\b[^>]*\bclass="hero\b/);
-    const hero = html.slice(start, html.indexOf("</section>", start));
-    expect(hero).not.toBe("");
-    expect(hero).not.toMatch(/\bdata-phone(?=[\s>])/);
-    expect(hero).not.toMatch(/\bdata-feed(?=[\s>])/);
-    expect(hero).toContain("mailto:contacto@lautaroguebel.tech");
-  });
-
-  it("draws one phone on the page, in the after column", () => {
-    expect([...page(lang).matchAll(phoneFrames)]).toHaveLength(1);
-  });
-
-  // L42: the sample phone screen over the court photo did not convince; the photo stands alone.
-  it("shows the padel case with the court photo and no sample phone screen", () => {
-    const html = page(lang);
-    const padel = html.slice(html.indexOf('id="padel"'), html.indexOf("</section>", html.indexOf('id="padel"')));
-    expect(padel).not.toMatch(/\bdata-ui\b/);
-    expect(padel).not.toContain(lang === "es" ? "Datos de ejemplo" : "Sample data");
-    expect(padel).toMatch(/\bdata-slot="club-court"/);
-    expect(padel).toMatch(/<img\b[^>]*\balt="[^"]*(pádel|padel)[^"]*"/);
+  it("shows the court photo over the illustrated plan without a sample UI", () => {
+    expect(club).not.toMatch(/data-ui|class="phone"|datos de ejemplo|sample data/i);
+    expect(club).toMatch(/<img class="under" src="\/valle\/plan\.webp" alt="[^"]*p[áa]del[^"]*"><img class="front" src="\/valle\/club\.webp" alt="[^"]*p[áa]del[^"]*"/i);
   });
 
   it("draws the real sale-to-onboarding workflow with generic labels only", () => {
-    const svg = page(lang).match(/<svg\b[^>]*\bdata-workflow(?=[\s>])[^>]*>[\s\S]*?<\/svg>/g) ?? [];
-    expect(svg.length).toBeGreaterThanOrEqual(1);
+    const svg = page(caseHref("automation", lang)).match(/<svg\b[^>]*\bdata-workflow(?=[\s>])[^>]*>[\s\S]*?<\/svg>/g) ?? [];
+    expect(svg).toHaveLength(2);
     const labels =
       lang === "es"
         ? ["Formulario de venta", "Mail de bienvenida", "Contrato", "Reintento", "Aviso al operador"]
@@ -218,41 +192,45 @@ describe.each(["es/casos/automatizacion", "es/casos/club-de-padel", "en/cases/au
 );
 
 describe("shipped CSS", () => {
-  it("honours prefers-reduced-motion", () => {
-    const assets = join(dist, "_astro");
-    const css = readdirSync(assets)
-      .filter((file) => file.endsWith(".css"))
-      .map((file) => readFileSync(join(assets, file), "utf8"))
-      .join("\n");
-    expect(css + page("es")).toMatch(/prefers-reduced-motion:\s*reduce/);
+  it("honours reduced motion in both the controls and the lake reveal", () => {
+    for (const lang of langs) {
+      const css = shippedCss(page(lang));
+      expect(css).toMatch(/@media\s*\(prefers-reduced-motion:reduce\)\{#motion-toggle\{display:none/);
+      expect(css).toMatch(/@media\s*\(prefers-reduced-motion:reduce\)\{\.water img\{opacity:1!important;mask-image:none!important/);
+      expect(shippedScripts(page(lang))).toMatch(/matchMedia\(["'`]\(prefers-reduced-motion:\s*reduce\)/);
+    }
   });
 
-  it("shows the cable static under prefers-reduced-motion", () => {
-    const assets = join(dist, "_astro");
-    const css = readdirSync(assets)
-      .filter((file) => file.endsWith(".css"))
-      .map((file) => readFileSync(join(assets, file), "utf8"))
-      .join("\n");
-    expect(css + page("es")).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^{}]*\.cable[^{}]*\{/);
-  });
-
-  it("keeps the feed static under prefers-reduced-motion", () => {
-    const assets = join(dist, "_astro");
-    const css = readdirSync(assets)
-      .filter((file) => file.endsWith(".css"))
-      .map((file) => readFileSync(join(assets, file), "utf8"))
-      .join("\n");
-    expect(css + page("es")).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^{}]*\.feed[^{}]*\{/);
+  it.each(["ink-line", "ping"])("only animates %s when motion is allowed", (name) => {
+    for (const lang of langs) {
+      const css = shippedCss(page(lang));
+      const stack: string[] = [];
+      let found = false;
+      for (const [, prelude, brace] of css.matchAll(/([^{}]*)([{}])/g)) {
+        if (brace === "{") stack.push(prelude);
+        else {
+          if (new RegExp(`animation:[^;]*\\b${name}\\b`).test(prelude)) {
+            found = true;
+            expect(stack.join(" ")).toMatch(/@media\s*\(prefers-reduced-motion:no-preference\)/);
+          }
+          stack.pop();
+        }
+      }
+      expect(found).toBe(true);
+    }
   });
 });
 
 describe("shipped scripts", () => {
   it.each(langs)("only look up element ids that exist on /%s/", (lang) => {
-    const html = readFileSync(fileURLToPath(new URL(`../../dist/${lang}/index.html`, import.meta.url)), "utf8");
-    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
-    // The minifier may quote ids with backticks.
-    const lookedUp = [...html.matchAll(/getElementById\(["'`]([^"'`]+)["'`]\)/g)].map((m) => m[1]);
-    expect(lookedUp.length).toBeGreaterThan(0);
-    expect(lookedUp.filter((id) => !ids.has(id))).toEqual([]);
+    const html = page(lang);
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+    const js = shippedScripts(html);
+    const lookedUp = [
+      ...[...js.matchAll(/getElementById\(["'`]([^"'`]+)["'`]\)/g)].map(m => m[1]),
+      ...[...js.matchAll(/\(["'`]#([\w-]+)["'`]\)/g)].map(m => m[1]),
+    ];
+    expect(lookedUp).toEqual(expect.arrayContaining(["hour", "motion-toggle", "plan", "systems", "unfold", "draft", "lake"]));
+    for (const id of lookedUp) expect(ids.filter(value => value === id), id).toHaveLength(1);
   });
 });
